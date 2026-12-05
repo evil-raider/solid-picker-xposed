@@ -22,7 +22,7 @@
 
     <string name="section_solid_chooser">Solid Explorer Quick Chooser</string>
     <string name="pref_show_chooser">Show panel &amp; path popup before Solid Explorer</string>
-    <string name="pref_show_chooser_desc">Shows Panel 1/2 + your saved paths for 3 seconds (auto-opens default on timeout, stops timer on first tap, opens on 2 taps in any order).</string>
+    <string name="pref_show_chooser_desc">Shows active panel, local paths (Panel 1), and network paths (Panel 2). 4s timer resets on each tap; launches immediately after tapping each block; 24h checkbox sets a 1-day default.</string>
     <string name="presets_title">Preset Paths (local &amp; Solid Explorer network)</string>
     <string name="preset_default_cb">Default</string>
     <string name="btn_add_local_folder">+ Local folder</string>

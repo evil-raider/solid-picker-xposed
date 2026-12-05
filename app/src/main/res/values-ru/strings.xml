@@ -22,7 +22,7 @@
 
     <string name="section_solid_chooser">Быстрое окно выбора (Solid Explorer)</string>
     <string name="pref_show_chooser">Показывать окно выбора панели и пути</string>
-    <string name="pref_show_chooser_desc">Показывает выбор Панели 1/2 и список путей на 3 сек. (автозапуск по умолчанию без тапов, остановка таймера при первом тапе, закрытие после 2 тапов в любом порядке).</string>
+    <string name="pref_show_chooser_desc">Показывает выбор активной панели, локальных путей (Панель 1) и сетевых путей (Панель 2). Таймер 4 сек (сбрасывается до 4 сек при каждом тапе), немедленный запуск после тапа в каждом блоке; галка «24ч» делает путь дефолтным на сутки.</string>
     <string name="presets_title">Предвыбранные пути (локальные и сетевые из Solid)</string>
     <string name="preset_default_cb">По умолчанию</string>
     <string name="btn_add_local_folder">+ Папка (пикер)</string>

@@ -36,7 +36,7 @@ class MainActivity : AppCompatActivity() {
             if (clip.itemCount > 0) clip.getItemAt(0).uri else null
         }
         tvTestResult.text = if (result.resultCode == RESULT_OK && uri != null) {
-            getString(R.string.test_result, uri.toString())
+            getString(R.string.test_result, android.net.Uri.decode(uri.toString()))
         } else {
             getString(R.string.test_canceled)
         }

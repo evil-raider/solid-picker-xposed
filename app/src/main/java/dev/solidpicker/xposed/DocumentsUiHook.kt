@@ -20,7 +20,9 @@ import java.util.WeakHashMap
 object DocumentsUiHook {
 
     private const val TAG = "[SolidPicker]"
+    private const val TRAMPOLINE_ACTIVITY_CLASS = "com.android.documentsui.picker.TrampolineActivity"
     private const val PICK_ACTIVITY_CLASS = "com.android.documentsui.picker.PickActivity"
+    private const val BASE_ACTIVITY_CLASS = "com.android.documentsui.BaseActivity"
     private const val DOCUMENTS_PROVIDER_ACTION = "android.content.action.DOCUMENTS_PROVIDER"
     private const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
     private const val EXTRA_BYPASSED = "dev.solidpicker.xposed.EXTRA_BYPASSED"
@@ -32,7 +34,10 @@ object DocumentsUiHook {
         Intent.ACTION_OPEN_DOCUMENT_TREE
     )
 
-    private val pendingForwards: MutableMap<Activity, Intent> =
+    private val pendingTrampolineForwards: MutableMap<Activity, Intent> =
+        Collections.synchronizedMap(WeakHashMap())
+
+    private val pendingPickForwards: MutableMap<Activity, Intent> =
         Collections.synchronizedMap(WeakHashMap())
 
     private val prefs: XSharedPreferences by lazy {
@@ -42,48 +47,162 @@ object DocumentsUiHook {
     }
 
     fun install(lpparam: XC_LoadPackage.LoadPackageParam) {
-        val pickActivityClass = XposedHelpers.findClassIfExists(
-            PICK_ACTIVITY_CLASS,
-            lpparam.classLoader
-        )
+        hookTrampolineActivity(lpparam)
+        hookPickActivity(lpparam)
+    }
 
-        val targetClass = pickActivityClass ?: Activity::class.java
-        XposedBridge.log("$TAG Hooking ${targetClass.name}#onCreate(Bundle)")
+    /**
+     * On modern Android (14-17+), TrampolineActivity receives GET_CONTENT / OPEN_DOCUMENT first
+     * and forwards to PickActivity. Swapping its outgoing startActivity() Intent redirects
+     * directly to Solid Explorer without ever creating PickActivity (zero crash, zero flicker).
+     */
+    private fun hookTrampolineActivity(lpparam: XC_LoadPackage.LoadPackageParam) {
+        val trampolineClass = XposedHelpers.findClassIfExists(
+            TRAMPOLINE_ACTIVITY_CLASS,
+            lpparam.classLoader
+        ) ?: return
+
+        XposedBridge.log("$TAG Hooking $TRAMPOLINE_ACTIVITY_CLASS")
 
         XposedHelpers.findAndHookMethod(
-            targetClass,
+            trampolineClass,
             "onCreate",
             Bundle::class.java,
             object : XC_MethodHook() {
                 override fun beforeHookedMethod(param: MethodHookParam) {
                     try {
                         val activity = param.thisObject as? Activity ?: return
-                        // Skip configuration-change recreations
                         if (param.args[0] != null) return
-                        handleBeforeOnCreate(activity)
+                        val forward = computeDirectForwardIfEnabled(activity) ?: return
+                        pendingTrampolineForwards[activity] = forward
+                        log("TrampolineActivity queued forward -> ${forward.component}")
                     } catch (t: Throwable) {
-                        XposedBridge.log("$TAG Error in beforeHookedMethod: $t")
+                        XposedBridge.log("$TAG Error in TrampolineActivity.onCreate: $t")
                     }
                 }
 
                 override fun afterHookedMethod(param: MethodHookParam) {
+                    val activity = param.thisObject as? Activity ?: return
+                    pendingTrampolineForwards.remove(activity)
+                }
+            }
+        )
+
+        val swapIntentHook = object : XC_MethodHook() {
+            override fun beforeHookedMethod(param: MethodHookParam) {
+                val activity = param.thisObject as? Activity ?: return
+                val forward = pendingTrampolineForwards.remove(activity) ?: return
+                log("TrampolineActivity redirecting startActivity -> ${forward.component}")
+                param.args[0] = forward
+            }
+        }
+
+        XposedHelpers.findAndHookMethod(
+            Activity::class.java,
+            "startActivity",
+            Intent::class.java,
+            swapIntentHook
+        )
+        XposedHelpers.findAndHookMethod(
+            Activity::class.java,
+            "startActivity",
+            Intent::class.java,
+            Bundle::class.java,
+            swapIntentHook
+        )
+    }
+
+    private fun hookPickActivity(lpparam: XC_LoadPackage.LoadPackageParam) {
+        val pickActivityClass = XposedHelpers.findClassIfExists(
+            PICK_ACTIVITY_CLASS,
+            lpparam.classLoader
+        )
+        val baseActivityClass = XposedHelpers.findClassIfExists(
+            BASE_ACTIVITY_CLASS,
+            lpparam.classLoader
+        )
+
+        val onCreateTarget = pickActivityClass ?: Activity::class.java
+        XposedBridge.log("$TAG Hooking ${onCreateTarget.name}#onCreate(Bundle)")
+
+        XposedHelpers.findAndHookMethod(
+            onCreateTarget,
+            "onCreate",
+            Bundle::class.java,
+            object : XC_MethodHook() {
+                override fun beforeHookedMethod(param: MethodHookParam) {
                     try {
                         val activity = param.thisObject as? Activity ?: return
-                        val forwardIntent = pendingForwards.remove(activity) ?: return
-                        log("Forwarding ${activity.intent?.action} -> ${forwardIntent.component}")
+                        if (param.args[0] != null) return
+                        handlePickBeforeOnCreate(activity)
+                    } catch (t: Throwable) {
+                        XposedBridge.log("$TAG Error in PickActivity.beforeOnCreate: $t")
+                    }
+                }
+            }
+        )
+
+        // Forward in onStart() (not onCreate()) so BaseActivity finishes initializing
+        // mRootsMonitor and never crashes with NPE in BaseActivity.onDestroy().
+        val onStartTarget = baseActivityClass ?: Activity::class.java
+        XposedBridge.log("$TAG Hooking ${onStartTarget.name}#onStart()")
+
+        XposedHelpers.findAndHookMethod(
+            onStartTarget,
+            "onStart",
+            object : XC_MethodHook() {
+                override fun afterHookedMethod(param: MethodHookParam) {
+                    try {
+                        val activity = param.thisObject as? Activity ?: return
+                        val forwardIntent = pendingPickForwards.remove(activity) ?: return
+                        log("PickActivity forwarding ${activity.intent?.action} -> ${forwardIntent.component}")
                         activity.startActivity(forwardIntent)
                         activity.finish()
                         @Suppress("DEPRECATION")
                         activity.overridePendingTransition(0, 0)
                     } catch (t: Throwable) {
-                        XposedBridge.log("$TAG Error in afterHookedMethod: $t")
+                        XposedBridge.log("$TAG Error in onStart forward: $t")
                     }
                 }
             }
         )
     }
 
-    private fun handleBeforeOnCreate(activity: Activity) {
+    /**
+     * Checks if this intent should be forwarded directly to the target app's GET_CONTENT Activity.
+     * Returns null if DocumentsUI should handle it (e.g., DocumentsProvider root, CREATE_DOCUMENT,
+     * OPEN_DOCUMENT_TREE, or module disabled).
+     */
+    private fun computeDirectForwardIfEnabled(activity: Activity): Intent? {
+        prefs.reload()
+        if (!prefs.getBoolean(Prefs.KEY_ENABLED, true)) return null
+
+        val intent = activity.intent ?: return null
+        val action = intent.action ?: return null
+        if (intent.getBooleanExtra(EXTRA_BYPASSED, false)) return null
+
+        val targetPackage = getTargetPackage()
+
+        return when (action) {
+            Intent.ACTION_GET_CONTENT -> {
+                if (!prefs.getBoolean(Prefs.KEY_REDIRECT_GET_CONTENT, true)) return null
+                buildForwardIntent(activity, intent, targetPackage, forceGetContent = false)
+            }
+
+            Intent.ACTION_OPEN_DOCUMENT -> {
+                if (!prefs.getBoolean(Prefs.KEY_REDIRECT_OPEN_DOCUMENT, true)) return null
+                // If the target app has a native DocumentsProvider, let PickActivity open its root
+                if (findTargetProviderRootUri(activity, targetPackage, requiredFlag = 0) != null) {
+                    return null
+                }
+                buildForwardIntent(activity, intent, targetPackage, forceGetContent = true)
+            }
+
+            else -> null
+        }
+    }
+
+    private fun handlePickBeforeOnCreate(activity: Activity) {
         prefs.reload()
         if (!prefs.getBoolean(Prefs.KEY_ENABLED, true)) {
             log("Module disabled in settings, skipping")
@@ -95,11 +214,7 @@ object DocumentsUiHook {
         if (action !in PICKER_ACTIONS) return
         if (intent.getBooleanExtra(EXTRA_BYPASSED, false)) return
 
-        val targetPackage = prefs.getString(
-            Prefs.KEY_TARGET_PACKAGE,
-            Prefs.DEFAULT_TARGET_PACKAGE
-        )?.trim().orEmpty().ifEmpty { Prefs.DEFAULT_TARGET_PACKAGE }
-
+        val targetPackage = getTargetPackage()
         log("Intercepted action=$action type=${intent.type} target=$targetPackage caller=${activity.callingPackage}")
 
         when (action) {
@@ -107,7 +222,7 @@ object DocumentsUiHook {
                 if (!prefs.getBoolean(Prefs.KEY_REDIRECT_GET_CONTENT, true)) return
                 val forward = buildForwardIntent(activity, intent, targetPackage, forceGetContent = false)
                 if (forward != null) {
-                    pendingForwards[activity] = forward
+                    pendingPickForwards[activity] = forward
                 } else {
                     log("No GET_CONTENT handler found in $targetPackage; falling back to DocumentsUI")
                 }
@@ -115,17 +230,15 @@ object DocumentsUiHook {
 
             Intent.ACTION_OPEN_DOCUMENT -> {
                 if (!prefs.getBoolean(Prefs.KEY_REDIRECT_OPEN_DOCUMENT, true)) return
-                // Prefer target's native DocumentsProvider if it exposes one
                 val providerRoot = findTargetProviderRootUri(activity, targetPackage, requiredFlag = 0)
                 if (providerRoot != null) {
                     applyInitialUri(intent, providerRoot, forceOverride = true)
                     log("OPEN_DOCUMENT -> target DocumentsProvider root: $providerRoot")
                     return
                 }
-                // Otherwise forward directly to target app's GET_CONTENT picker
                 val forward = buildForwardIntent(activity, intent, targetPackage, forceGetContent = true)
                 if (forward != null) {
-                    pendingForwards[activity] = forward
+                    pendingPickForwards[activity] = forward
                 } else {
                     log("No picker handler found in $targetPackage for OPEN_DOCUMENT")
                 }
@@ -157,12 +270,22 @@ object DocumentsUiHook {
                     ?.trim()
                     ?.trim('/')
                     .orEmpty()
-                val docId = if (defaultFolder.isEmpty()) "primary:" else "primary:$defaultFolder"
-                val initialUri = DocumentsContract.buildDocumentUri(EXTERNAL_STORAGE_AUTHORITY, docId)
+                val initialUri = if (defaultFolder.isEmpty()) {
+                    DocumentsContract.buildRootUri(EXTERNAL_STORAGE_AUTHORITY, "primary")
+                } else {
+                    DocumentsContract.buildDocumentUri(EXTERNAL_STORAGE_AUTHORITY, "primary:$defaultFolder")
+                }
                 applyInitialUri(intent, initialUri, forceOverride = true)
                 log("$action -> Internal Storage initial URI: $initialUri")
             }
         }
+    }
+
+    private fun getTargetPackage(): String {
+        return prefs.getString(
+            Prefs.KEY_TARGET_PACKAGE,
+            Prefs.DEFAULT_TARGET_PACKAGE
+        )?.trim().orEmpty().ifEmpty { Prefs.DEFAULT_TARGET_PACKAGE }
     }
 
     private fun buildForwardIntent(

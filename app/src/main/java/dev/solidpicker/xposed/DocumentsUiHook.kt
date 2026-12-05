@@ -174,7 +174,7 @@ object DocumentsUiHook {
 
         val intent = activity.intent ?: return null
         val action = intent.action ?: return null
-        if (intent.getBooleanExtra(EXTRA_BYPASSED, false)) return null
+        if (intent.getBooleanExtra(Prefs.EXTRA_BYPASSED, false)) return null
 
         val targetPackage = getTargetPackage()
 
@@ -207,7 +207,7 @@ object DocumentsUiHook {
         val intent = activity.intent ?: return
         val action = intent.action ?: return
         if (action !in PICKER_ACTIONS) return
-        if (intent.getBooleanExtra(EXTRA_BYPASSED, false)) return
+        if (intent.getBooleanExtra(Prefs.EXTRA_BYPASSED, false)) return
 
         val targetPackage = getTargetPackage()
         log("Intercepted action=$action type=${intent.type} target=$targetPackage caller=${activity.callingPackage}")
@@ -292,6 +292,13 @@ object DocumentsUiHook {
         val pm = activity.packageManager
         val mimeType = original.type ?: "*/*"
         val resolveInfo = resolveGetContentActivity(pm, targetPackage, mimeType) ?: return null
+        val targetComponent = ComponentName(
+            resolveInfo.activityInfo.packageName,
+            resolveInfo.activityInfo.name
+        )
+
+        val showChooser = prefs.getBoolean(Prefs.KEY_SHOW_CHOOSER_DIALOG, true) &&
+            targetPackage == Prefs.DEFAULT_TARGET_PACKAGE
 
         return Intent(original).apply {
             if (forceGetContent) {
@@ -300,10 +307,16 @@ object DocumentsUiHook {
                     type = "*/*"
                 }
             }
-            component = ComponentName(
-                resolveInfo.activityInfo.packageName,
-                resolveInfo.activityInfo.name
-            )
+            if (showChooser) {
+                component = ComponentName(
+                    BuildConfig.APPLICATION_ID,
+                    "${BuildConfig.APPLICATION_ID}.PathChooserActivity"
+                )
+                putExtra(Prefs.EXTRA_TARGET_COMPONENT, targetComponent.flattenToString())
+                putExtra(Prefs.EXTRA_ORIGINAL_ACTION, original.action ?: Intent.ACTION_GET_CONTENT)
+            } else {
+                component = targetComponent
+            }
             addFlags(Intent.FLAG_ACTIVITY_FORWARD_RESULT)
             removeFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             removeFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)

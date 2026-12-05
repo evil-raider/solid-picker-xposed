@@ -4,16 +4,20 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.text.Editable
-import android.text.TextWatcher
+import android.provider.OpenableColumns
+import android.view.Gravity
 import android.widget.Button
+import android.widget.CheckBox
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
@@ -26,8 +30,9 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var etTargetPackage: TextInputEditText
     private lateinit var tvTargetStatus: TextView
-    private lateinit var etDefaultFolder: TextInputEditText
+    private lateinit var tvDefaultFolder: TextView
     private lateinit var tvTestResult: TextView
+    private lateinit var containerPresetList: LinearLayout
 
     private val pickerLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -42,6 +47,29 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val addLocalPresetLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uri = result.data?.data ?: return@registerForActivityResult
+        if (result.resultCode != RESULT_OK) return@registerForActivityResult
+        val parsed = PresetPath.parseExternalStorageTreeUri(uri) ?: return@registerForActivityResult
+        val (absPath, relPath) = parsed
+        val label = relPath.substringAfterLast('/').ifBlank { getString(R.string.default_folder_root) }
+        addPreset(PresetPath(label = label, path = absPath, fsId = 0L))
+    }
+
+    private val pickDefaultFolderLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uri = result.data?.data ?: return@registerForActivityResult
+        if (result.resultCode != RESULT_OK) return@registerForActivityResult
+        val parsed = PresetPath.parseExternalStorageTreeUri(uri) ?: return@registerForActivityResult
+        val (_, relPath) = parsed
+        prefs.edit().putString(Prefs.KEY_DEFAULT_FOLDER, relPath).apply()
+        updateDefaultFolderDisplay()
+        Toast.makeText(this, R.string.saved_toast, Toast.LENGTH_SHORT).show()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -52,6 +80,7 @@ class MainActivity : AppCompatActivity() {
 
         bindStatusCard()
         bindTargetControls()
+        bindPresetControls()
         bindBehaviorControls()
         bindTestControls()
     }
@@ -101,6 +130,168 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun bindPresetControls() {
+        bindSwitch(R.id.swShowChooser, Prefs.KEY_SHOW_CHOOSER_DIALOG, true)
+        containerPresetList = findViewById(R.id.containerPresetList)
+        renderPresetList()
+
+        findViewById<Button>(R.id.btnAddLocalFolder).setOnClickListener {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                putExtra(Prefs.EXTRA_BYPASSED, true)
+            }
+            addLocalPresetLauncher.launch(intent)
+        }
+
+        findViewById<Button>(R.id.btnAddSolidNetwork).setOnClickListener {
+            showSolidNetworksDialog()
+        }
+    }
+
+    private fun renderPresetList() {
+        containerPresetList.removeAllViews()
+        val presets = Prefs.getPresets(prefs)
+        val defaultIdx = prefs.getInt(Prefs.KEY_DEFAULT_PRESET_INDEX, 0)
+            .coerceIn(0, (presets.size - 1).coerceAtLeast(0))
+
+        val density = resources.displayMetrics.density
+        val pad = (10 * density).toInt()
+        val marginBottom = (8 * density).toInt()
+
+        presets.forEachIndexed { index, preset ->
+            val card = MaterialCardView(this).apply {
+                radius = 12 * density
+                strokeWidth = (1 * density).toInt()
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    this.bottomMargin = marginBottom
+                }
+            }
+
+            val outer = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(pad, pad, pad, pad)
+            }
+
+            // Full wrapped path text (never truncated)
+            val prefix = if (preset.isNetwork) "🌐 " else "📁 "
+            val tvLabel = TextView(this).apply {
+                text = "$prefix${preset.label}"
+                isSingleLine = false
+                maxLines = 4
+                ellipsize = null
+                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
+            }
+            outer.addView(tvLabel)
+
+            if (!preset.isNetwork) {
+                val tvPath = TextView(this).apply {
+                    text = preset.path
+                    isSingleLine = false
+                    maxLines = 6
+                    ellipsize = null
+                    setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall)
+                }
+                outer.addView(tvPath)
+            }
+
+            // Bottom row: "Default" checkbox + Delete button
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    topMargin = (4 * density).toInt()
+                }
+            }
+
+            val cbDefault = CheckBox(this).apply {
+                text = getString(R.string.preset_default_cb)
+                isChecked = index == defaultIdx
+                layoutParams = LinearLayout.LayoutParams(
+                    0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    1f
+                )
+                setOnClickListener {
+                    prefs.edit().putInt(Prefs.KEY_DEFAULT_PRESET_INDEX, index).apply()
+                    renderPresetList()
+                }
+            }
+            row.addView(cbDefault)
+
+            val btnDelete = MaterialButton(
+                this,
+                null,
+                com.google.android.material.R.attr.borderlessButtonStyle
+            ).apply {
+                text = "✕"
+                minWidth = (40 * density).toInt()
+                minimumWidth = (40 * density).toInt()
+                setOnClickListener {
+                    removePresetAt(index)
+                }
+            }
+            row.addView(btnDelete)
+
+            outer.addView(row)
+            card.addView(outer)
+            containerPresetList.addView(card)
+        }
+    }
+
+    private fun addPreset(newPreset: PresetPath) {
+        val current = Prefs.getPresets(prefs).toMutableList()
+        if (current.none { it.fsId == newPreset.fsId && it.path == newPreset.path }) {
+            current.add(newPreset)
+            Prefs.savePresets(prefs, current)
+            renderPresetList()
+            Toast.makeText(this, getString(R.string.preset_added_toast, newPreset.label), Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun removePresetAt(index: Int) {
+        val current = Prefs.getPresets(prefs).toMutableList()
+        if (current.size <= 1) {
+            Toast.makeText(this, R.string.preset_cannot_delete_last, Toast.LENGTH_SHORT).show()
+            return
+        }
+        current.removeAt(index)
+        val oldDefault = prefs.getInt(Prefs.KEY_DEFAULT_PRESET_INDEX, 0)
+        val newDefault = when {
+            oldDefault == index -> 0
+            oldDefault > index -> oldDefault - 1
+            else -> oldDefault
+        }.coerceIn(0, current.lastIndex)
+
+        Prefs.savePresets(prefs, current)
+        prefs.edit().putInt(Prefs.KEY_DEFAULT_PRESET_INDEX, newDefault).apply()
+        renderPresetList()
+    }
+
+    private fun showSolidNetworksDialog() {
+        val synced = PresetPath.fromJsonList(prefs.getString(Prefs.KEY_SYNCED_NETWORKS, null))
+        if (synced.isEmpty()) {
+            MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.dialog_pick_network_title)
+                .setMessage(R.string.no_synced_networks)
+                .setPositiveButton(android.R.string.ok, null)
+                .show()
+            return
+        }
+
+        val labels = synced.map { "🌐 ${it.label}" }.toTypedArray()
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.dialog_pick_network_title)
+            .setItems(labels) { _, which ->
+                addPreset(synced[which])
+            }
+            .show()
+    }
+
     private fun bindBehaviorControls() {
         bindSwitch(R.id.swEnabled, Prefs.KEY_ENABLED, true)
         bindSwitch(R.id.swGetContent, Prefs.KEY_REDIRECT_GET_CONTENT, true)
@@ -110,15 +301,31 @@ class MainActivity : AppCompatActivity() {
         bindSwitch(R.id.swSolidSkipRecents, Prefs.KEY_SOLID_SKIP_RECENTS, true)
         bindSwitch(R.id.swDebugLog, Prefs.KEY_DEBUG_LOG, true)
 
-        etDefaultFolder = findViewById(R.id.etDefaultFolder)
-        etDefaultFolder.setText(prefs.getString(Prefs.KEY_DEFAULT_FOLDER, Prefs.DEFAULT_FOLDER))
-        etDefaultFolder.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
-            override fun afterTextChanged(s: Editable?) {
-                prefs.edit().putString(Prefs.KEY_DEFAULT_FOLDER, s?.toString()?.trim().orEmpty()).apply()
+        tvDefaultFolder = findViewById(R.id.tvDefaultFolder)
+        updateDefaultFolderDisplay()
+
+        findViewById<Button>(R.id.btnPickDefaultFolder).setOnClickListener {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                putExtra(Prefs.EXTRA_BYPASSED, true)
             }
-        })
+            pickDefaultFolderLauncher.launch(intent)
+        }
+
+        findViewById<Button>(R.id.btnResetDefaultFolder).setOnClickListener {
+            prefs.edit().putString(Prefs.KEY_DEFAULT_FOLDER, "").apply()
+            updateDefaultFolderDisplay()
+            Toast.makeText(this, R.string.saved_toast, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun updateDefaultFolderDisplay() {
+        val folder = prefs.getString(Prefs.KEY_DEFAULT_FOLDER, Prefs.DEFAULT_FOLDER)?.trim().orEmpty()
+        val display = if (folder.isEmpty()) {
+            getString(R.string.default_folder_root)
+        } else {
+            "/storage/emulated/0/$folder"
+        }
+        tvDefaultFolder.text = getString(R.string.default_folder_display, display)
     }
 
     private fun bindSwitch(viewId: Int, key: String, defaultValue: Boolean) {
@@ -252,11 +459,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun formatPickedUri(uri: android.net.Uri): String {
+    private fun formatPickedUri(uri: Uri): String {
         val displayName = try {
             contentResolver.query(
                 uri,
-                arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                arrayOf(OpenableColumns.DISPLAY_NAME),
                 null,
                 null,
                 null
@@ -269,7 +476,7 @@ class MainActivity : AppCompatActivity() {
 
         var decoded = uri.toString()
         repeat(3) {
-            val next = android.net.Uri.decode(decoded)
+            val next = Uri.decode(decoded)
             if (next == decoded) return@repeat
             decoded = next
         }

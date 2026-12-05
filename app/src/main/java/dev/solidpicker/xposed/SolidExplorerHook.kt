@@ -1,22 +1,41 @@
 package dev.solidpicker.xposed
 
+import android.app.Activity
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
 import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XSharedPreferences
 import de.robv.android.xposed.XposedBridge
 import de.robv.android.xposed.XposedHelpers
 import de.robv.android.xposed.callbacks.XC_LoadPackage
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Collections
+import java.util.WeakHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Hooks Solid Explorer's StartupResolver so that when SolidExplorerPicker is opened
- * (via GET_CONTENT / OPEN_DOCUMENT), it skips the hardcoded RecentsPlugin fallback
- * and opens the user's normal default startup folder (e.g., Internal Storage root).
+ * Hooks Solid Explorer's StartupResolver, HorizontalPager, and SEDatabase:
+ * 1. Bypasses hardcoded RecentsPlugin in file picker mode (opens default/root folder).
+ * 2. Applies chosen Panel (1 or 2) + Local or Network/Cloud path passed from PathChooserActivity.
+ * 3. Syncs Solid Explorer's configured network/cloud FileSystemDescriptors to SolidPicker app.
  */
 object SolidExplorerHook {
 
     private const val TAG = "[SolidPicker/Solid]"
     private const val STARTUP_RESOLVER_CLASS = "pl.solidexplorer.panel.StartupResolver"
+    private const val STARTUP_BUNDLE_CLASS = "pl.solidexplorer.panel.StartupResolver\$StartupBundle"
+    private const val LOCAL_STORAGE_CLASS = "pl.solidexplorer.filesystem.storage.LocalStorage"
+    private const val FS_DESCRIPTOR_CLASS = "pl.solidexplorer.filesystem.FileSystemDescriptor"
+    private const val SE_DATABASE_CLASS = "pl.solidexplorer.common.database.SEDatabase"
+    private const val SOLID_PICKER_ACTIVITY = "pl.solidexplorer.SolidExplorerPicker"
+    private const val SOLID_MAIN_ACTIVITY = "pl.solidexplorer.SolidExplorer"
 
     private val inResolve = ThreadLocal<Boolean>()
+    private val panelSwitched: MutableSet<Activity> =
+        Collections.newSetFromMap(Collections.synchronizedMap(WeakHashMap()))
+    private val syncInFlight = AtomicBoolean(false)
 
     private val prefs: XSharedPreferences by lazy {
         XSharedPreferences(BuildConfig.APPLICATION_ID, Prefs.PREFS_NAME).apply {
@@ -25,16 +44,14 @@ object SolidExplorerHook {
     }
 
     fun install(lpparam: XC_LoadPackage.LoadPackageParam) {
-        val resolverClass = XposedHelpers.findClassIfExists(
-            STARTUP_RESOLVER_CLASS,
-            lpparam.classLoader
-        )
+        val cl = lpparam.classLoader
+        val resolverClass = XposedHelpers.findClassIfExists(STARTUP_RESOLVER_CLASS, cl)
         if (resolverClass == null) {
             XposedBridge.log("$TAG Class not found: $STARTUP_RESOLVER_CLASS")
             return
         }
 
-        XposedBridge.log("$TAG Hooking $STARTUP_RESOLVER_CLASS#resolve(int) & isActionFilePicker()")
+        XposedBridge.log("$TAG Hooking $STARTUP_RESOLVER_CLASS & Activity#onResume")
 
         XposedHelpers.findAndHookMethod(
             resolverClass,
@@ -42,10 +59,40 @@ object SolidExplorerHook {
             Int::class.javaPrimitiveType,
             object : XC_MethodHook() {
                 override fun beforeHookedMethod(param: MethodHookParam) {
-                    prefs.reload()
-                    val enabled = prefs.getBoolean(Prefs.KEY_ENABLED, true)
-                    val skipRecents = prefs.getBoolean(Prefs.KEY_SOLID_SKIP_RECENTS, true)
-                    inResolve.set(enabled && skipRecents)
+                    try {
+                        prefs.reload()
+                        val enabled = prefs.getBoolean(Prefs.KEY_ENABLED, true)
+                        if (!enabled) {
+                            inResolve.set(false)
+                            return
+                        }
+
+                        val panelIndex = param.args[0] as? Int ?: 0
+                        val intent = XposedHelpers.getObjectField(param.thisObject, "c") as? Intent
+
+                        // Check if PathChooserActivity passed an explicit panel + path + fsId
+                        val customPath = intent?.getStringExtra(Prefs.EXTRA_SOLID_PATH)
+                        if (!customPath.isNullOrBlank()) {
+                            val targetPanel = intent.getIntExtra(Prefs.EXTRA_SOLID_PANEL, 0)
+                            if (panelIndex == targetPanel) {
+                                val fsId = intent.getLongExtra(Prefs.EXTRA_SOLID_FS_ID, 0L)
+                                val bundle = createCustomStartupBundle(cl, fsId, customPath)
+                                if (bundle != null) {
+                                    log("StartupResolver.resolve(panel=$panelIndex) -> custom fsId=$fsId path=$customPath")
+                                    param.result = bundle
+                                    return
+                                }
+                            }
+                            // For the non-target panel, still skip Recents
+                            inResolve.set(true)
+                            return
+                        }
+
+                        val skipRecents = prefs.getBoolean(Prefs.KEY_SOLID_SKIP_RECENTS, true)
+                        inResolve.set(skipRecents)
+                    } catch (t: Throwable) {
+                        XposedBridge.log("$TAG Error in resolve beforeHook: $t")
+                    }
                 }
 
                 override fun afterHookedMethod(param: MethodHookParam) {
@@ -66,6 +113,128 @@ object SolidExplorerHook {
                 }
             }
         )
+
+        XposedHelpers.findAndHookMethod(
+            Activity::class.java,
+            "onResume",
+            object : XC_MethodHook() {
+                override fun afterHookedMethod(param: MethodHookParam) {
+                    val activity = param.thisObject as? Activity ?: return
+                    val clsName = activity.javaClass.name
+                    if (clsName == SOLID_PICKER_ACTIVITY || clsName == SOLID_MAIN_ACTIVITY) {
+                        syncNetworksAsync(activity.applicationContext, cl)
+                    }
+                    if (clsName == SOLID_PICKER_ACTIVITY) {
+                        maybeSwitchPanel(activity)
+                    }
+                }
+            }
+        )
+    }
+
+    private fun createCustomStartupBundle(cl: ClassLoader, fsId: Long, path: String): Any? {
+        return try {
+            val descriptor = if (fsId > 0L) {
+                val descClass = XposedHelpers.findClass(FS_DESCRIPTOR_CLASS, cl)
+                XposedHelpers.callStaticMethod(descClass, "getById", fsId)
+            } else {
+                val localClass = XposedHelpers.findClass(LOCAL_STORAGE_CLASS, cl)
+                XposedHelpers.getStaticObjectField(localClass, "LOCAL_DESCRIPTOR")
+            } ?: return null
+
+            val bundleClass = XposedHelpers.findClass(STARTUP_BUNDLE_CLASS, cl)
+            XposedHelpers.newInstance(bundleClass, descriptor, path)
+        } catch (t: Throwable) {
+            XposedBridge.log("$TAG Failed to create StartupBundle(fsId=$fsId, path=$path): $t")
+            null
+        }
+    }
+
+    private fun maybeSwitchPanel(activity: Activity) {
+        val intent = activity.intent ?: return
+        if (!intent.hasExtra(Prefs.EXTRA_SOLID_PANEL)) return
+        if (!panelSwitched.add(activity)) return
+
+        val targetPanel = intent.getIntExtra(Prefs.EXTRA_SOLID_PANEL, 0).coerceIn(0, 1)
+        activity.window?.decorView?.post {
+            try {
+                val pager = XposedHelpers.getObjectField(activity, "c") ?: return@post
+                XposedHelpers.callMethod(pager, "setCurrentScreen", targetPanel, false)
+                log("Switched HorizontalPager to panel ${targetPanel + 1} (index=$targetPanel)")
+            } catch (t: Throwable) {
+                XposedBridge.log("$TAG Failed to switch HorizontalPager screen: $t")
+            }
+        }
+    }
+
+    private fun syncNetworksAsync(context: Context, cl: ClassLoader) {
+        if (!syncInFlight.compareAndSet(false, true)) return
+        Thread {
+            try {
+                val dbClass = XposedHelpers.findClass(SE_DATABASE_CLASS, cl)
+                val db = XposedHelpers.callStaticMethod(dbClass, "getInstance") ?: return@Thread
+                val table = XposedHelpers.callMethod(db, "getTable", "file_systems") ?: return@Thread
+                val rows = XposedHelpers.callMethod(table, "select") as? List<*> ?: return@Thread
+
+                val localClass = XposedHelpers.findClass(LOCAL_STORAGE_CLASS, cl)
+                val localDesc = XposedHelpers.getStaticObjectField(localClass, "LOCAL_DESCRIPTOR")
+                val localId = try {
+                    XposedHelpers.callMethod(localDesc, "getId") as? Long ?: -1L
+                } catch (_: Throwable) {
+                    -1L
+                }
+
+                val arr = JSONArray()
+                for (row in rows) {
+                    if (row == null) continue
+                    val id = try {
+                        XposedHelpers.getLongField(row, "mId")
+                    } catch (_: Throwable) {
+                        continue
+                    }
+                    if (id <= 0L || id == localId) continue
+                    val displayName = try {
+                        XposedHelpers.getObjectField(row, "mDisplayName") as? String
+                    } catch (_: Throwable) {
+                        null
+                    }?.takeIf { it.isNotBlank() } ?: "Network #$id"
+
+                    val desc = try {
+                        XposedHelpers.getObjectField(row, "mDescription") as? String
+                    } catch (_: Throwable) {
+                        null
+                    }.orEmpty()
+
+                    val label = if (desc.isNotBlank() && desc != displayName) {
+                        "$displayName ($desc)"
+                    } else {
+                        displayName
+                    }
+
+                    arr.put(
+                        JSONObject().apply {
+                            put("label", label)
+                            put("path", "/")
+                            put("fsId", id)
+                        }
+                    )
+                }
+
+                val broadcast = Intent(Prefs.ACTION_SYNC_NETWORKS_RESULT).apply {
+                    component = ComponentName(
+                        BuildConfig.APPLICATION_ID,
+                        "${BuildConfig.APPLICATION_ID}.SolidNetworkReceiver"
+                    )
+                    putExtra(Prefs.EXTRA_NETWORKS_JSON, arr.toString())
+                }
+                context.sendBroadcast(broadcast)
+                log("Synced ${arr.length()} Solid Explorer network/cloud locations")
+            } catch (t: Throwable) {
+                log("Network sync skipped/failed: $t")
+            } finally {
+                syncInFlight.set(false)
+            }
+        }.start()
     }
 
     private fun log(message: String) {

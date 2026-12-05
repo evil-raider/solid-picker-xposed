@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">SolidPicker Xposed</string>
-    <string name="xposed_description">Automatically opens Solid Explorer (or any chosen file manager) instead of Android\'s default DocumentsUI file picker.</string>
+    <string name="xposed_description">Automatically opens Solid Explorer (with quick panel &amp; path chooser) instead of Android\'s default DocumentsUI file picker.</string>
 
     <string name="status_active_title">LSPosed module active</string>
-    <string name="status_active_desc">Settings are shared with DocumentsUI. Make sure Files (com.google.android.documentsui / com.android.documentsui) is checked in LSPosed scope.</string>
+    <string name="status_active_desc">Settings are shared with DocumentsUI and Solid Explorer. Make sure Files (com.google.android.documentsui) and Solid Explorer (pl.solidexplorer2) are checked in LSPosed scope.</string>
     <string name="status_inactive_title">Module not active in LSPosed</string>
-    <string name="status_inactive_desc">Enable this module in LSPosed, select Files (com.google.android.documentsui), and reboot or force-stop Files.</string>
+    <string name="status_inactive_desc">Enable this module in LSPosed, select Files (com.google.android.documentsui) and Solid Explorer (pl.solidexplorer2), then reboot or force-stop both.</string>
 
     <string name="section_target">Target File Manager</string>
     <string name="target_package_hint">Package name (default: pl.solidexplorer2)</string>
@@ -20,19 +20,36 @@
     <string name="dialog_pick_app_title">Choose Target File Manager</string>
     <string name="no_picker_apps">No compatible file picker apps found.</string>
 
+    <string name="section_solid_chooser">Solid Explorer Quick Chooser</string>
+    <string name="pref_show_chooser">Show panel &amp; path popup before Solid Explorer</string>
+    <string name="pref_show_chooser_desc">Shows Panel 1/2 + your saved paths for 3 seconds (auto-opens default on timeout, stops timer on first tap, opens on 2 taps in any order).</string>
+    <string name="presets_title">Preset Paths (local &amp; Solid Explorer network)</string>
+    <string name="preset_default_cb">Default</string>
+    <string name="btn_add_local_folder">+ Local folder</string>
+    <string name="btn_add_solid_network">+ Solid network</string>
+    <string name="dialog_pick_network_title">Add Solid Explorer Network / Cloud</string>
+    <string name="no_synced_networks">No network/cloud locations synced yet. Open Solid Explorer once (with Solid Explorer enabled in LSPosed scope), then try again.</string>
+    <string name="preset_added_toast">Added: %1$s</string>
+    <string name="preset_cannot_delete_last">At least one preset path is required</string>
+
     <string name="section_behavior">Redirect Rules</string>
     <string name="pref_enabled">Enable module</string>
     <string name="pref_get_content">Redirect ACTION_GET_CONTENT</string>
-    <string name="pref_get_content_desc">Immediately open the target app when another app requests a file via GET_CONTENT.</string>
+    <string name="pref_get_content_desc">Immediately open Solid Explorer when another app requests a file via GET_CONTENT.</string>
     <string name="pref_open_document">Redirect ACTION_OPEN_DOCUMENT</string>
-    <string name="pref_open_document_desc">Forward SAF file-open requests to the target app (or its DocumentsProvider if available).</string>
+    <string name="pref_open_document_desc">Forward SAF file-open requests to Solid Explorer (or target\'s DocumentsProvider).</string>
+    <string name="pref_solid_skip_recents">Open default/root folder in Solid Explorer (skip Recents)</string>
+    <string name="pref_solid_skip_recents_desc">Bypasses Solid Explorer\'s Recents tab when opened as a file picker.</string>
+
+    <string name="section_system_picker">System Picker (Save / Folder Picker)</string>
     <string name="pref_tree_create">Set default folder for Save / Folder picker</string>
-    <string name="pref_tree_create_desc">For ACTION_CREATE_DOCUMENT and ACTION_OPEN_DOCUMENT_TREE, jump straight to Internal Storage (or target DocumentsProvider) instead of Recent.</string>
+    <string name="pref_tree_create_desc">For ACTION_CREATE_DOCUMENT and ACTION_OPEN_DOCUMENT_TREE, jump straight to Internal Storage (or selected folder) instead of Recent.</string>
     <string name="pref_override_initial">Override app-specified initial folder</string>
     <string name="pref_override_initial_desc">Replace EXTRA_INITIAL_URI even when the calling app provided one.</string>
-    <string name="default_folder_hint">Default folder relative to Internal Storage (empty = root, e.g. Download)</string>
-    <string name="pref_solid_skip_recents">Open default/root folder in Solid Explorer (skip Recents)</string>
-    <string name="pref_solid_skip_recents_desc">Bypasses Solid Explorer\'s Recents tab when opened as a file picker and opens your normal startup folder. Requires Solid Explorer enabled in LSPosed scope.</string>
+    <string name="default_folder_display">Start folder: %1$s</string>
+    <string name="default_folder_root">Internal Storage (root)</string>
+    <string name="btn_pick_default_folder">Pick folder</string>
+    <string name="btn_reset_default_folder">Root</string>
     <string name="pref_debug_log">Verbose LSPosed logging</string>
 
     <string name="section_test">Test Pickers</string>
@@ -42,4 +59,15 @@
     <string name="test_result">Picked: %1$s</string>
     <string name="test_canceled">Picker canceled</string>
     <string name="saved_toast">Saved</string>
+
+    <!-- PathChooserActivity -->
+    <string name="chooser_title">Open in Solid Explorer</string>
+    <string name="chooser_countdown">Auto-opening default in %1$d s…</string>
+    <string name="chooser_hint_pick_path">Now pick a path</string>
+    <string name="chooser_hint_pick_panel">Now pick Panel 1 or 2</string>
+    <string name="chooser_panel_section">Panel</string>
+    <string name="chooser_panel_1">Panel 1</string>
+    <string name="chooser_panel_2">Panel 2</string>
+    <string name="chooser_path_section">Path</string>
+    <string name="chooser_system_picker">System picker</string>
 </resources>

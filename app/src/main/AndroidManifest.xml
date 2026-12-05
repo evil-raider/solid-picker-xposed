@@ -49,6 +49,21 @@
                 <category android:name="de.robv.android.xposed.category.MODULE_SETTINGS" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".PathChooserActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:theme="@style/Theme.SolidPicker.Dialog" />
+
+        <receiver
+            android:name=".SolidNetworkReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="dev.solidpicker.xposed.ACTION_SYNC_NETWORKS_RESULT" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

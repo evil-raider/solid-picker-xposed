@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">SolidPicker Xposed</string>
-    <string name="xposed_description">Автоматически открывает Solid Explorer (или выбранный файловый менеджер) вместо системного файл-пикера DocumentsUI.</string>
+    <string name="xposed_description">Автоматически открывает Solid Explorer (с быстрым выбором панели и пути) вместо системного файл-пикера DocumentsUI.</string>
 
     <string name="status_active_title">Модуль LSPosed активен</string>
-    <string name="status_active_desc">Настройки доступны для DocumentsUI. Убедитесь, что «Файлы» (com.google.android.documentsui / com.android.documentsui) отмечены в области действия LSPosed.</string>
+    <string name="status_active_desc">Настройки доступны для DocumentsUI и Solid Explorer. Убедитесь, что «Файлы» (com.google.android.documentsui) и Solid Explorer (pl.solidexplorer2) отмечены в области действия LSPosed.</string>
     <string name="status_inactive_title">Модуль не активен в LSPosed</string>
-    <string name="status_inactive_desc">Включите модуль в LSPosed, выберите «Файлы» (com.google.android.documentsui) и перезагрузите телефон (или остановите «Файлы»).</string>
+    <string name="status_inactive_desc">Включите модуль в LSPosed, выберите «Файлы» (com.google.android.documentsui) и Solid Explorer (pl.solidexplorer2), затем перезагрузите телефон.</string>
 
     <string name="section_target">Целевой файловый менеджер</string>
     <string name="target_package_hint">Имя пакета (по умолчанию: pl.solidexplorer2)</string>
@@ -20,19 +20,36 @@
     <string name="dialog_pick_app_title">Выберите файловый менеджер</string>
     <string name="no_picker_apps">Подходящие файловые менеджеры не найдены.</string>
 
+    <string name="section_solid_chooser">Быстрое окно выбора (Solid Explorer)</string>
+    <string name="pref_show_chooser">Показывать окно выбора панели и пути</string>
+    <string name="pref_show_chooser_desc">Показывает выбор Панели 1/2 и список путей на 3 сек. (автозапуск по умолчанию без тапов, остановка таймера при первом тапе, закрытие после 2 тапов в любом порядке).</string>
+    <string name="presets_title">Предвыбранные пути (локальные и сетевые из Solid)</string>
+    <string name="preset_default_cb">По умолчанию</string>
+    <string name="btn_add_local_folder">+ Папка (пикер)</string>
+    <string name="btn_add_solid_network">+ Сеть из Solid</string>
+    <string name="dialog_pick_network_title">Добавить сеть / облако из Solid Explorer</string>
+    <string name="no_synced_networks">Сетевые расположения ещё не синхронизированы. Откройте Solid Explorer один раз (он должен быть отмечен в Scope LSPosed), затем нажмите снова.</string>
+    <string name="preset_added_toast">Добавлено: %1$s</string>
+    <string name="preset_cannot_delete_last">Должен остаться хотя бы один путь</string>
+
     <string name="section_behavior">Правила перенаправления</string>
     <string name="pref_enabled">Включить модуль</string>
     <string name="pref_get_content">Перенаправлять ACTION_GET_CONTENT</string>
-    <string name="pref_get_content_desc">Сразу открывать выбранное приложение, когда программы запрашивают файл через GET_CONTENT.</string>
+    <string name="pref_get_content_desc">Сразу открывать Solid Explorer, когда программы запрашивают файл через GET_CONTENT.</string>
     <string name="pref_open_document">Перенаправлять ACTION_OPEN_DOCUMENT</string>
-    <string name="pref_open_document_desc">Перенаправлять SAF-запросы открытия файла сразу в Solid Explorer (или его DocumentsProvider).</string>
-    <string name="pref_tree_create">Своя папка при сохранении / выборе папки</string>
-    <string name="pref_tree_create_desc">Для ACTION_CREATE_DOCUMENT и ACTION_OPEN_DOCUMENT_TREE сразу открывать внутреннюю память (или DocumentsProvider) вместо «Недавних».</string>
+    <string name="pref_open_document_desc">Перенаправлять SAF-запросы открытия файла сразу в Solid Explorer (или DocumentsProvider).</string>
+    <string name="pref_solid_skip_recents">Открывать корень в Solid Explorer (без «Недавних»)</string>
+    <string name="pref_solid_skip_recents_desc">Пропускает вкладку «Недавние» при вызове Solid Explorer из пикера.</string>
+
+    <string name="section_system_picker">Системный пикер (сохранение / выбор папки)</string>
+    <string name="pref_tree_create">Своя стартовая папка для сохранения / выбора папки</string>
+    <string name="pref_tree_create_desc">Для ACTION_CREATE_DOCUMENT и ACTION_OPEN_DOCUMENT_TREE сразу открывать выбранную папку вместо «Недавних» системного пикера.</string>
     <string name="pref_override_initial">Перезаписывать стартовую папку приложения</string>
     <string name="pref_override_initial_desc">Подставлять выбранную папку, даже если вызывающее приложение указало свой EXTRA_INITIAL_URI.</string>
-    <string name="default_folder_hint">Папка во внутренней памяти (пусто = корень, напр. Download)</string>
-    <string name="pref_solid_skip_recents">Открывать корень в Solid Explorer (без «Недавних»)</string>
-    <string name="pref_solid_skip_recents_desc">Пропускает вкладку «Недавние» при вызове Solid Explorer из пикера и сразу открывает вашу стартовую папку (корень). Нужно отметить Solid Explorer в области действия LSPosed.</string>
+    <string name="default_folder_display">Стартовая папка: %1$s</string>
+    <string name="default_folder_root">Внутренняя память (корень)</string>
+    <string name="btn_pick_default_folder">Выбрать папку</string>
+    <string name="btn_reset_default_folder">Корень</string>
     <string name="pref_debug_log">Подробные логи в LSPosed</string>
 
     <string name="section_test">Проверка работы</string>
@@ -42,4 +59,15 @@
     <string name="test_result">Выбрано: %1$s</string>
     <string name="test_canceled">Выбор отменён</string>
     <string name="saved_toast">Сохранено</string>
+
+    <!-- PathChooserActivity -->
+    <string name="chooser_title">Открыть в Solid Explorer</string>
+    <string name="chooser_countdown">Автозапуск по умолчанию через %1$d с…</string>
+    <string name="chooser_hint_pick_path">Теперь выберите путь</string>
+    <string name="chooser_hint_pick_panel">Теперь выберите Панель 1 или 2</string>
+    <string name="chooser_panel_section">Панель</string>
+    <string name="chooser_panel_1">Панель 1</string>
+    <string name="chooser_panel_2">Панель 2</string>
+    <string name="chooser_path_section">Путь</string>
+    <string name="chooser_system_picker">Системный пикер</string>
 </resources>

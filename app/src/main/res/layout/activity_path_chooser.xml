@@ -15,6 +15,7 @@
         android:layout_gravity="center"
         android:clickable="true"
         android:focusable="true"
+        app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
         app:cardCornerRadius="16dp"
         app:cardElevation="8dp">
 
@@ -71,7 +72,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="10dp"
-                app:dividerColor="?attr/colorOutlineVariant"
+                app:dividerColor="?attr/colorOutline"
                 app:dividerThickness="2dp" />
 
             <!-- Scrollable container for Panel 1 (Local) & Panel 2 (Network) blocks -->
@@ -107,7 +108,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
                         android:layout_marginBottom="10dp"
-                        app:dividerColor="?attr/colorOutlineVariant"
+                        app:dividerColor="?attr/colorOutline"
                         app:dividerThickness="2dp" />
 
                     <!-- Region 3: Panel 2 (Network Paths) -->

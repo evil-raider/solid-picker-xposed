@@ -296,35 +296,45 @@ class PathChooserActivity : AppCompatActivity() {
         if (activePanelTapped && panel1Tapped && panel2Tapped) {
             launchTargetPicker()
         } else {
-            extendTimerBy4Seconds()
+            startTimer(INITIAL_TIMER_MS)
         }
     }
 
     private fun updateSelectionStyles() {
-        val primaryColor = MaterialColors.getColor(
+        val density = resources.displayMetrics.density
+        val selectedBg = MaterialColors.getColor(
             this,
-            com.google.android.material.R.attr.colorPrimaryContainer,
-            0xFFD0E8D0.toInt()
+            com.google.android.material.R.attr.colorPrimary,
+            0xFF2E7D32.toInt()
         )
-        val onPrimaryColor = MaterialColors.getColor(
+        val selectedFg = MaterialColors.getColor(
             this,
-            com.google.android.material.R.attr.colorOnPrimaryContainer,
-            0xFF002107.toInt()
+            com.google.android.material.R.attr.colorOnPrimary,
+            0xFFFFFFFF.toInt()
         )
         val defaultTextColor = MaterialColors.getColor(
             this,
             com.google.android.material.R.attr.colorOnSurface,
             0xFF1C1B1F.toInt()
         )
+        val outlineColor = MaterialColors.getColor(
+            this,
+            com.google.android.material.R.attr.colorOutline,
+            0xFF79747E.toInt()
+        )
         val transparent = ColorStateList.valueOf(0x00000000)
 
         fun styleButton(btn: MaterialButton, selected: Boolean) {
             if (selected) {
-                btn.backgroundTintList = ColorStateList.valueOf(primaryColor)
-                btn.setTextColor(onPrimaryColor)
+                btn.backgroundTintList = ColorStateList.valueOf(selectedBg)
+                btn.setTextColor(selectedFg)
+                btn.strokeColor = ColorStateList.valueOf(selectedBg)
+                btn.strokeWidth = (2 * density).toInt()
             } else {
                 btn.backgroundTintList = transparent
                 btn.setTextColor(defaultTextColor)
+                btn.strokeColor = ColorStateList.valueOf(outlineColor)
+                btn.strokeWidth = (1 * density).toInt()
             }
         }
 
@@ -337,11 +347,9 @@ class PathChooserActivity : AppCompatActivity() {
     private fun startTimer(durationMs: Long) {
         stopTimer()
         remainingMs = durationMs
-        if (durationMs > maxTimerMs) {
-            maxTimerMs = durationMs
-        }
-        progressTimer.max = maxTimerMs.toInt()
-        progressTimer.progress = remainingMs.toInt()
+        maxTimerMs = durationMs
+        progressTimer.max = durationMs.toInt()
+        progressTimer.progress = durationMs.toInt()
         progressTimer.visibility = View.VISIBLE
 
         countDownTimer = object : CountDownTimer(durationMs, TICK_MS) {
@@ -358,11 +366,6 @@ class PathChooserActivity : AppCompatActivity() {
                 launchTargetPicker()
             }
         }.start()
-    }
-
-    private fun extendTimerBy4Seconds() {
-        val nextDuration = remainingMs + EXTEND_TIMER_MS
-        startTimer(nextDuration)
     }
 
     private fun stopTimer() {

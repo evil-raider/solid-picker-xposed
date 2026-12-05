@@ -146,11 +146,13 @@ class PathChooserActivity : AppCompatActivity() {
                     if (checked) {
                         Prefs.setTempDefaultP1(prefs, preset.path)
                         p1CheckBoxes.forEachIndexed { i, box -> box.isChecked = (i == index) }
+                        // Checking 24h also selects this path (counts as region tap)
+                        onPanel1PathClicked(index)
                     } else {
                         Prefs.setTempDefaultP1(prefs, null)
+                        // Unchecking does NOT count as a region tap; just reset timer to 4s
+                        startTimer(INITIAL_TIMER_MS)
                     }
-                    // Tapping the 24h checkbox also selects this path (no 2nd tap needed!)
-                    onPanel1PathClicked(index)
                 },
                 onPathClicked = { onPanel1PathClicked(index) }
             )
@@ -186,11 +188,13 @@ class PathChooserActivity : AppCompatActivity() {
                     if (checked) {
                         Prefs.setTempDefaultP2(prefs, preset)
                         p2CheckBoxes.forEachIndexed { i, box -> box.isChecked = (i == index) }
+                        // Checking 24h also selects this path (counts as region tap)
+                        onPanel2PathClicked(index)
                     } else {
                         Prefs.setTempDefaultP2(prefs, null)
+                        // Unchecking does NOT count as a region tap; just reset timer to 4s
+                        startTimer(INITIAL_TIMER_MS)
                     }
-                    // Tapping the 24h checkbox also selects this path (no 2nd tap needed!)
-                    onPanel2PathClicked(index)
                 },
                 onPathClicked = { onPanel2PathClicked(index) }
             )

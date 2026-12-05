@@ -51,7 +51,29 @@ object SolidExplorerHook {
             return
         }
 
-        XposedBridge.log("$TAG Hooking $STARTUP_RESOLVER_CLASS & Activity#onResume")
+        XposedBridge.log("$TAG Hooking $STARTUP_RESOLVER_CLASS, $SOLID_MAIN_ACTIVITY#isActionPick & Activity#onResume")
+
+        val solidMainClass = XposedHelpers.findClassIfExists(SOLID_MAIN_ACTIVITY, cl)
+        if (solidMainClass != null) {
+            XposedHelpers.findAndHookMethod(
+                solidMainClass,
+                "isActionPick",
+                object : XC_MethodHook() {
+                    override fun beforeHookedMethod(param: MethodHookParam) {
+                        val activity = param.thisObject as? Activity ?: return
+                        if (activity.javaClass.name != SOLID_PICKER_ACTIVITY) return
+                        prefs.reload()
+                        if (!prefs.getBoolean(Prefs.KEY_ENABLED, true)) return
+                        if (prefs.getBoolean(Prefs.KEY_SHOW_CHOOSER_DIALOG, true) ||
+                            activity.intent?.hasExtra(Prefs.EXTRA_SOLID_PANEL) == true
+                        ) {
+                            log("SolidExplorer#isActionPick() -> false (enabling 2 panels in SolidExplorerPicker)")
+                            param.result = false
+                        }
+                    }
+                }
+            )
+        }
 
         XposedHelpers.findAndHookMethod(
             resolverClass,

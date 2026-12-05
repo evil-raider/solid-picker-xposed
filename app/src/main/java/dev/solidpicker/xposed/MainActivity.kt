@@ -36,7 +36,7 @@ class MainActivity : AppCompatActivity() {
             if (clip.itemCount > 0) clip.getItemAt(0).uri else null
         }
         tvTestResult.text = if (result.resultCode == RESULT_OK && uri != null) {
-            getString(R.string.test_result, android.net.Uri.decode(uri.toString()))
+            getString(R.string.test_result, formatPickedUri(uri))
         } else {
             getString(R.string.test_canceled)
         }
@@ -248,6 +248,35 @@ class MainActivity : AppCompatActivity() {
             packageManager.queryIntentContentProviders(intent, PackageManager.ResolveInfoFlags.of(0))
         } else {
             packageManager.queryIntentContentProviders(intent, 0)
+        }
+    }
+
+    private fun formatPickedUri(uri: android.net.Uri): String {
+        val displayName = try {
+            contentResolver.query(
+                uri,
+                arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }
+        } catch (_: Throwable) {
+            null
+        }
+
+        var decoded = uri.toString()
+        repeat(3) {
+            val next = android.net.Uri.decode(decoded)
+            if (next == decoded) return@repeat
+            decoded = next
+        }
+
+        return if (!displayName.isNullOrBlank()) {
+            "$displayName\n$decoded"
+        } else {
+            decoded
         }
     }
 }

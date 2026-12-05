@@ -117,10 +117,6 @@ object DocumentsUiHook {
             PICK_ACTIVITY_CLASS,
             lpparam.classLoader
         )
-        val baseActivityClass = XposedHelpers.findClassIfExists(
-            BASE_ACTIVITY_CLASS,
-            lpparam.classLoader
-        )
 
         val onCreateTarget = pickActivityClass ?: Activity::class.java
         XposedBridge.log("$TAG Hooking ${onCreateTarget.name}#onCreate(Bundle)")
@@ -142,14 +138,13 @@ object DocumentsUiHook {
             }
         )
 
-        // Forward in onStart() (not onCreate()) so BaseActivity finishes initializing
-        // mRootsMonitor and never crashes with NPE in BaseActivity.onDestroy().
-        val onStartTarget = baseActivityClass ?: Activity::class.java
-        XposedBridge.log("$TAG Hooking ${onStartTarget.name}#onStart()")
+        // Forward in Activity#onResume() so PickActivity/BaseActivity finish onCreate + onStart +
+        // onPostCreate (including mRootsMonitor initialization) and never crash in onDestroy().
+        XposedBridge.log("$TAG Hooking android.app.Activity#onResume()")
 
         XposedHelpers.findAndHookMethod(
-            onStartTarget,
-            "onStart",
+            Activity::class.java,
+            "onResume",
             object : XC_MethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam) {
                     try {
@@ -161,7 +156,7 @@ object DocumentsUiHook {
                         @Suppress("DEPRECATION")
                         activity.overridePendingTransition(0, 0)
                     } catch (t: Throwable) {
-                        XposedBridge.log("$TAG Error in onStart forward: $t")
+                        XposedBridge.log("$TAG Error in onResume forward: $t")
                     }
                 }
             }

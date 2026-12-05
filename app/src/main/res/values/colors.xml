@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#1B5E20</color>
+    <color name="status_active_bg">#E8F5E9</color>
+    <color name="status_active_fg">#1B5E20</color>
+    <color name="status_inactive_bg">#FFEBEE</color>
+    <color name="status_inactive_fg">#B71C1C</color>
+</resources>

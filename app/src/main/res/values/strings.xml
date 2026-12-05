@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SolidPicker Xposed</string>
+    <string name="xposed_description">Automatically opens Solid Explorer (or any chosen file manager) instead of Android\'s default DocumentsUI file picker.</string>
+
+    <string name="status_active_title">LSPosed module active</string>
+    <string name="status_active_desc">Settings are shared with DocumentsUI. Make sure Files (com.google.android.documentsui / com.android.documentsui) is checked in LSPosed scope.</string>
+    <string name="status_inactive_title">Module not active in LSPosed</string>
+    <string name="status_inactive_desc">Enable this module in LSPosed, select Files (com.google.android.documentsui), and reboot or force-stop Files.</string>
+
+    <string name="section_target">Target File Manager</string>
+    <string name="target_package_hint">Package name (default: pl.solidexplorer2)</string>
+    <string name="btn_choose_installed">Pick installed app</string>
+    <string name="btn_save_target">Save</string>
+    <string name="target_status_found">Installed: %1$s (%2$s)</string>
+    <string name="target_status_not_found">Package not installed: %1$s</string>
+    <string name="cap_get_content">GET_CONTENT</string>
+    <string name="cap_provider">DocumentsProvider</string>
+    <string name="cap_none">no picker capabilities detected</string>
+    <string name="dialog_pick_app_title">Choose Target File Manager</string>
+    <string name="no_picker_apps">No compatible file picker apps found.</string>
+
+    <string name="section_behavior">Redirect Rules</string>
+    <string name="pref_enabled">Enable module</string>
+    <string name="pref_get_content">Redirect ACTION_GET_CONTENT</string>
+    <string name="pref_get_content_desc">Immediately open the target app when another app requests a file via GET_CONTENT.</string>
+    <string name="pref_open_document">Redirect ACTION_OPEN_DOCUMENT</string>
+    <string name="pref_open_document_desc">Forward SAF file-open requests to the target app (or its DocumentsProvider if available).</string>
+    <string name="pref_tree_create">Set default folder for Save / Folder picker</string>
+    <string name="pref_tree_create_desc">For ACTION_CREATE_DOCUMENT and ACTION_OPEN_DOCUMENT_TREE, jump straight to Internal Storage (or target DocumentsProvider) instead of Recent.</string>
+    <string name="pref_override_initial">Override app-specified initial folder</string>
+    <string name="pref_override_initial_desc">Replace EXTRA_INITIAL_URI even when the calling app provided one.</string>
+    <string name="default_folder_hint">Default folder relative to Internal Storage (empty = root, e.g. Download)</string>
+    <string name="pref_debug_log">Verbose LSPosed logging</string>
+
+    <string name="section_test">Test Pickers</string>
+    <string name="btn_test_get_content">Test GET_CONTENT</string>
+    <string name="btn_test_open_doc">Test OPEN_DOCUMENT</string>
+    <string name="btn_test_open_tree">Test Folder Picker</string>
+    <string name="test_result">Picked: %1$s</string>
+    <string name="test_canceled">Picker canceled</string>
+    <string name="saved_toast">Saved</string>
+</resources>

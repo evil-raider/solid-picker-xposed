@@ -16,10 +16,12 @@ import java.util.WeakHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Hooks Solid Explorer's StartupResolver, HorizontalPager, and SEDatabase:
- * 1. Bypasses hardcoded RecentsPlugin in file picker mode (opens default/root folder).
- * 2. Applies chosen Panel (1 or 2) + Local or Network/Cloud path passed from PathChooserActivity.
- * 3. Syncs Solid Explorer's configured network/cloud FileSystemDescriptors to SolidPicker app.
+ * Hooks Solid Explorer's StartupResolver, SolidExplorer#isActionPick, HorizontalPager, and SEDatabase:
+ * 1. Enables both Panel 1 and Panel 2 inside SolidExplorerPicker.
+ * 2. Bypasses hardcoded RecentsPlugin in file picker mode (opens default/root folder).
+ * 3. Loads Panel 1's chosen local path AND Panel 2's chosen network path simultaneously,
+ *    and switches HorizontalPager to the chosen active panel (1 or 2).
+ * 4. Syncs Solid Explorer's configured network/cloud FileSystemDescriptors to SolidPicker app.
  */
 object SolidExplorerHook {
 
@@ -92,12 +94,16 @@ object SolidExplorerHook {
                         val panelIndex = param.args[0] as? Int ?: 0
                         val intent = XposedHelpers.getObjectField(param.thisObject, "c") as? Intent
 
-                        // Check if PathChooserActivity passed an explicit panel + path + fsId
-                        val customPath = intent?.getStringExtra(Prefs.EXTRA_SOLID_PATH)
-                        if (!customPath.isNullOrBlank()) {
-                            val targetPanel = intent.getIntExtra(Prefs.EXTRA_SOLID_PANEL, 0)
-                            if (panelIndex == targetPanel) {
-                                val fsId = intent.getLongExtra(Prefs.EXTRA_SOLID_FS_ID, 0L)
+                        if (intent != null) {
+                            val (fsId, customPath) = when (panelIndex) {
+                                0 -> intent.getLongExtra(Prefs.EXTRA_SOLID_P1_FS_ID, 0L) to
+                                    intent.getStringExtra(Prefs.EXTRA_SOLID_P1_PATH)
+                                1 -> intent.getLongExtra(Prefs.EXTRA_SOLID_P2_FS_ID, 0L) to
+                                    intent.getStringExtra(Prefs.EXTRA_SOLID_P2_PATH)
+                                else -> 0L to null
+                            }
+
+                            if (!customPath.isNullOrBlank()) {
                                 val bundle = createCustomStartupBundle(cl, fsId, customPath)
                                 if (bundle != null) {
                                     log("StartupResolver.resolve(panel=$panelIndex) -> custom fsId=$fsId path=$customPath")
@@ -105,9 +111,6 @@ object SolidExplorerHook {
                                     return
                                 }
                             }
-                            // For the non-target panel, still skip Recents
-                            inResolve.set(true)
-                            return
                         }
 
                         val skipRecents = prefs.getBoolean(Prefs.KEY_SOLID_SKIP_RECENTS, true)

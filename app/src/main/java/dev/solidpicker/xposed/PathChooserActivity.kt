@@ -2,10 +2,13 @@ package dev.solidpicker.xposed
 
 import android.content.ComponentName
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.res.ColorStateList
 import android.os.Bundle
 import android.os.CountDownTimer
+import android.view.Gravity
 import android.view.View
+import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
@@ -17,33 +20,88 @@ import kotlin.math.ceil
 class PathChooserActivity : AppCompatActivity() {
 
     companion object {
-        private const val AUTO_LAUNCH_MS = 3000L
+        private const val INITIAL_TIMER_MS = 4000L
+        private const val EXTEND_TIMER_MS = 4000L
         private const val TICK_MS = 50L
     }
 
-    private lateinit var presets: List<PresetPath>
+    private lateinit var prefs: SharedPreferences
+    private lateinit var localPresets: List<PresetPath>
+    private lateinit var networkPresets: List<PresetPath>
+
     private lateinit var btnPanel1: MaterialButton
     private lateinit var btnPanel2: MaterialButton
     private lateinit var tvCountdown: TextView
     private lateinit var progressTimer: LinearProgressIndicator
-    private val pathButtons = mutableListOf<MaterialButton>()
 
-    private var selectedPanel = 0 // 0 = Panel 1, 1 = Panel 2 (default: Panel 1)
-    private var selectedPathIndex = 0 // default: 1st path
-    private var panelTapped = false
-    private var pathTapped = false
+    private val p1Buttons = mutableListOf<MaterialButton>()
+    private val p1CheckBoxes = mutableListOf<CheckBox>()
+    private val p2Buttons = mutableListOf<MaterialButton>()
+    private val p2CheckBoxes = mutableListOf<CheckBox>()
+
+    // Defaults: Panel 1 active, 1st local path for Panel 1, 1st network path for Panel 2
+    private var activePanel = 0
+    private var selectedP1Index = 0
+    private var selectedP2Index = 0
+
+    // 3 regions tap tracking (at least 1 tap in each region -> auto-launch)
+    private var activePanelTapped = false
+    private var panel1Tapped = false
+    private var panel2Tapped = false
     private var launched = false
 
     private var countDownTimer: CountDownTimer? = null
+    private var remainingMs = INITIAL_TIMER_MS
+    private var maxTimerMs = INITIAL_TIMER_MS
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_path_chooser)
 
-        val (prefs, _) = Prefs.openPrefs(this)
-        presets = Prefs.getPresets(prefs)
-        selectedPathIndex = prefs.getInt(Prefs.KEY_DEFAULT_PRESET_INDEX, 0)
-            .coerceIn(0, (presets.size - 1).coerceAtLeast(0))
+        val (openedPrefs, _) = Prefs.openPrefs(this)
+        prefs = openedPrefs
+
+        val allPresets = Prefs.getPresets(prefs)
+        localPresets = allPresets.filter { !it.isNetwork }
+            .ifEmpty { PresetPath.defaultPresets() }
+        networkPresets = allPresets.filter { it.isNetwork }
+
+        // Resolve initial selection for Panel 1 (24h temp default > settings default > 0)
+        val tempP1 = Prefs.getActiveTempDefaultP1(prefs)
+        selectedP1Index = if (tempP1 != null) {
+            localPresets.indexOfFirst { it.path == tempP1 }.takeIf { it >= 0 } ?: 0
+        } else {
+            val globalDefIdx = prefs.getInt(Prefs.KEY_DEFAULT_PRESET_INDEX, 0)
+            val globalDef = allPresets.getOrNull(globalDefIdx)
+            if (globalDef != null && !globalDef.isNetwork) {
+                localPresets.indexOfFirst { it.path == globalDef.path }.takeIf { it >= 0 } ?: 0
+            } else {
+                0
+            }
+        }
+
+        // Resolve initial selection for Panel 2 (24h temp default > settings default > 0)
+        val tempP2 = Prefs.getActiveTempDefaultP2(prefs)
+        selectedP2Index = if (networkPresets.isEmpty()) {
+            -1
+        } else if (tempP2 != null) {
+            networkPresets.indexOfFirst { it.fsId == tempP2.first && it.path == tempP2.second }
+                .takeIf { it >= 0 } ?: 0
+        } else {
+            val globalDefIdx = prefs.getInt(Prefs.KEY_DEFAULT_PRESET_INDEX, 0)
+            val globalDef = allPresets.getOrNull(globalDefIdx)
+            if (globalDef != null && globalDef.isNetwork) {
+                networkPresets.indexOfFirst { it.fsId == globalDef.fsId && it.path == globalDef.path }
+                    .takeIf { it >= 0 } ?: 0
+            } else {
+                0
+            }
+        }
+
+        // If no network presets exist, Panel 2 region is considered satisfied so user isn't blocked
+        if (networkPresets.isEmpty()) {
+            panel2Tapped = true
+        }
 
         btnPanel1 = findViewById(R.id.btnPanel1)
         btnPanel2 = findViewById(R.id.btnPanel2)
@@ -54,17 +112,18 @@ class PathChooserActivity : AppCompatActivity() {
             cancelAndFinish()
         }
 
-        btnPanel1.setOnClickListener { onPanelClicked(0) }
-        btnPanel2.setOnClickListener { onPanelClicked(1) }
+        btnPanel1.setOnClickListener { onActivePanelClicked(0) }
+        btnPanel2.setOnClickListener { onActivePanelClicked(1) }
 
         findViewById<MaterialButton>(R.id.btnSystemPicker).setOnClickListener {
             stopTimer()
             launchSystemPickerFallback()
         }
 
-        populatePathButtons()
+        populatePanel1Block(tempP1)
+        populatePanel2Block(tempP2)
         updateSelectionStyles()
-        startAutoLaunchTimer()
+        startTimer(INITIAL_TIMER_MS)
     }
 
     override fun onDestroy() {
@@ -72,72 +131,172 @@ class PathChooserActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    private fun populatePathButtons() {
-        val container = findViewById<LinearLayout>(R.id.containerPaths)
+    private fun populatePanel1Block(activeTempP1: String?) {
+        val container = findViewById<LinearLayout>(R.id.containerPanel1Paths)
         container.removeAllViews()
-        pathButtons.clear()
+        p1Buttons.clear()
+        p1CheckBoxes.clear()
 
-        val density = resources.displayMetrics.density
-        val marginBottom = (8 * density).toInt()
-        val padV = (10 * density).toInt()
-        val padH = (14 * density).toInt()
+        localPresets.forEachIndexed { index, preset ->
+            val isTemp24h = activeTempP1 != null && preset.path == activeTempP1
+            val (row, cb, btn) = createPathRow(
+                preset = preset,
+                isTempChecked = isTemp24h,
+                onCheckToggled = { checked ->
+                    if (checked) {
+                        Prefs.setTempDefaultP1(prefs, preset.path)
+                        p1CheckBoxes.forEachIndexed { i, box -> box.isChecked = (i == index) }
+                    } else {
+                        Prefs.setTempDefaultP1(prefs, null)
+                    }
+                    // Tapping the 24h checkbox also selects this path (no 2nd tap needed!)
+                    onPanel1PathClicked(index)
+                },
+                onPathClicked = { onPanel1PathClicked(index) }
+            )
+            p1CheckBoxes.add(cb)
+            p1Buttons.add(btn)
+            container.addView(row)
+        }
+    }
 
-        presets.forEachIndexed { index, preset ->
-            val btn = MaterialButton(
-                this,
-                null,
-                com.google.android.material.R.attr.materialButtonOutlinedStyle
-            ).apply {
-                val prefix = if (preset.isNetwork) "🌐 " else "📁 "
-                val displayText = if (preset.isNetwork) {
-                    "$prefix${preset.label}"
-                } else {
-                    "$prefix${preset.label}\n${preset.path}"
-                }
-                text = displayText
-                textAlignment = View.TEXT_ALIGNMENT_VIEW_START
-                isAllCaps = false
-                isSingleLine = false
-                maxLines = 6
-                ellipsize = null
-                cornerRadius = (10 * density).toInt()
-                setPadding(padH, padV, padH, padV)
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    this.bottomMargin = marginBottom
-                }
-                setOnClickListener { onPathClicked(index) }
+    private fun populatePanel2Block(activeTempP2: Pair<Long, String>?) {
+        val container = findViewById<LinearLayout>(R.id.containerPanel2Paths)
+        container.removeAllViews()
+        p2Buttons.clear()
+        p2CheckBoxes.clear()
+
+        if (networkPresets.isEmpty()) {
+            val tvEmpty = TextView(this).apply {
+                setText(R.string.chooser_no_network_paths)
+                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall)
             }
-            pathButtons.add(btn)
-            container.addView(btn)
+            container.addView(tvEmpty)
+            return
+        }
+
+        networkPresets.forEachIndexed { index, preset ->
+            val isTemp24h = activeTempP2 != null &&
+                preset.fsId == activeTempP2.first &&
+                preset.path == activeTempP2.second
+            val (row, cb, btn) = createPathRow(
+                preset = preset,
+                isTempChecked = isTemp24h,
+                onCheckToggled = { checked ->
+                    if (checked) {
+                        Prefs.setTempDefaultP2(prefs, preset)
+                        p2CheckBoxes.forEachIndexed { i, box -> box.isChecked = (i == index) }
+                    } else {
+                        Prefs.setTempDefaultP2(prefs, null)
+                    }
+                    // Tapping the 24h checkbox also selects this path (no 2nd tap needed!)
+                    onPanel2PathClicked(index)
+                },
+                onPathClicked = { onPanel2PathClicked(index) }
+            )
+            p2CheckBoxes.add(cb)
+            p2Buttons.add(btn)
+            container.addView(row)
         }
     }
 
-    private fun onPanelClicked(panel: Int) {
-        stopTimer()
-        selectedPanel = panel
-        panelTapped = true
-        updateSelectionStyles()
+    private fun createPathRow(
+        preset: PresetPath,
+        isTempChecked: Boolean,
+        onCheckToggled: (Boolean) -> Unit,
+        onPathClicked: () -> Unit
+    ): Triple<LinearLayout, CheckBox, MaterialButton> {
+        val density = resources.displayMetrics.density
+        val marginBottom = (6 * density).toInt()
+        val padV = (8 * density).toInt()
+        val padH = (12 * density).toInt()
 
-        if (panelTapped && pathTapped) {
-            launchTargetPicker()
-        } else {
-            tvCountdown.setText(R.string.chooser_hint_pick_path)
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                this.bottomMargin = marginBottom
+            }
         }
+
+        val cb = CheckBox(this).apply {
+            text = getString(R.string.chooser_default_24h_short)
+            textSize = 11f
+            isChecked = isTempChecked
+            minWidth = 0
+            minimumWidth = 0
+            setPadding(0, 0, (4 * density).toInt(), 0)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginEnd = (4 * density).toInt()
+            }
+            setOnClickListener {
+                onCheckToggled(isChecked)
+            }
+        }
+
+        val btn = MaterialButton(
+            this,
+            null,
+            com.google.android.material.R.attr.materialButtonOutlinedStyle
+        ).apply {
+            val prefix = if (preset.isNetwork) "🌐 " else "📁 "
+            text = if (preset.isNetwork) {
+                "$prefix${preset.label}"
+            } else {
+                "$prefix${preset.label}\n${preset.path}"
+            }
+            textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+            isAllCaps = false
+            isSingleLine = false
+            maxLines = 6
+            ellipsize = null
+            cornerRadius = (10 * density).toInt()
+            setPadding(padH, padV, padH, padV)
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                1f
+            )
+            setOnClickListener { onPathClicked() }
+        }
+
+        row.addView(cb)
+        row.addView(btn)
+        return Triple(row, cb, btn)
     }
 
-    private fun onPathClicked(index: Int) {
-        stopTimer()
-        selectedPathIndex = index
-        pathTapped = true
+    private fun onActivePanelClicked(panel: Int) {
+        activePanel = panel
+        activePanelTapped = true
         updateSelectionStyles()
+        onAnyRegionTapped()
+    }
 
-        if (panelTapped && pathTapped) {
+    private fun onPanel1PathClicked(index: Int) {
+        selectedP1Index = index
+        panel1Tapped = true
+        updateSelectionStyles()
+        onAnyRegionTapped()
+    }
+
+    private fun onPanel2PathClicked(index: Int) {
+        selectedP2Index = index
+        panel2Tapped = true
+        updateSelectionStyles()
+        onAnyRegionTapped()
+    }
+
+    private fun onAnyRegionTapped() {
+        if (activePanelTapped && panel1Tapped && panel2Tapped) {
             launchTargetPicker()
         } else {
-            tvCountdown.setText(R.string.chooser_hint_pick_panel)
+            extendTimerBy4Seconds()
         }
     }
 
@@ -169,36 +328,46 @@ class PathChooserActivity : AppCompatActivity() {
             }
         }
 
-        styleButton(btnPanel1, selectedPanel == 0)
-        styleButton(btnPanel2, selectedPanel == 1)
-        pathButtons.forEachIndexed { idx, btn ->
-            styleButton(btn, idx == selectedPathIndex)
-        }
+        styleButton(btnPanel1, activePanel == 0)
+        styleButton(btnPanel2, activePanel == 1)
+        p1Buttons.forEachIndexed { idx, btn -> styleButton(btn, idx == selectedP1Index) }
+        p2Buttons.forEachIndexed { idx, btn -> styleButton(btn, idx == selectedP2Index) }
     }
 
-    private fun startAutoLaunchTimer() {
-        progressTimer.max = AUTO_LAUNCH_MS.toInt()
-        progressTimer.progress = AUTO_LAUNCH_MS.toInt()
+    private fun startTimer(durationMs: Long) {
+        stopTimer()
+        remainingMs = durationMs
+        if (durationMs > maxTimerMs) {
+            maxTimerMs = durationMs
+        }
+        progressTimer.max = maxTimerMs.toInt()
+        progressTimer.progress = remainingMs.toInt()
         progressTimer.visibility = View.VISIBLE
 
-        countDownTimer = object : CountDownTimer(AUTO_LAUNCH_MS, TICK_MS) {
+        countDownTimer = object : CountDownTimer(durationMs, TICK_MS) {
             override fun onTick(millisUntilFinished: Long) {
+                remainingMs = millisUntilFinished
                 progressTimer.progress = millisUntilFinished.toInt()
                 val sec = ceil(millisUntilFinished / 1000.0).toInt().coerceAtLeast(1)
                 tvCountdown.text = getString(R.string.chooser_countdown, sec)
             }
 
             override fun onFinish() {
+                remainingMs = 0L
                 progressTimer.progress = 0
                 launchTargetPicker()
             }
         }.start()
     }
 
+    private fun extendTimerBy4Seconds() {
+        val nextDuration = remainingMs + EXTEND_TIMER_MS
+        startTimer(nextDuration)
+    }
+
     private fun stopTimer() {
         countDownTimer?.cancel()
         countDownTimer = null
-        progressTimer.visibility = View.GONE
     }
 
     private fun launchTargetPicker() {
@@ -208,7 +377,9 @@ class PathChooserActivity : AppCompatActivity() {
 
         val targetComponentStr = intent.getStringExtra(Prefs.EXTRA_TARGET_COMPONENT)
         val targetComponent = targetComponentStr?.let { ComponentName.unflattenFromString(it) }
-        val preset = presets.getOrElse(selectedPathIndex) { PresetPath.defaultPresets().first() }
+
+        val p1 = localPresets.getOrElse(selectedP1Index) { localPresets.first() }
+        val p2 = if (selectedP2Index in networkPresets.indices) networkPresets[selectedP2Index] else null
 
         val forward = Intent(intent).apply {
             action = Intent.ACTION_GET_CONTENT
@@ -219,9 +390,15 @@ class PathChooserActivity : AppCompatActivity() {
             )
             removeExtra(Prefs.EXTRA_TARGET_COMPONENT)
             removeExtra(Prefs.EXTRA_ORIGINAL_ACTION)
-            putExtra(Prefs.EXTRA_SOLID_PANEL, selectedPanel)
-            putExtra(Prefs.EXTRA_SOLID_FS_ID, preset.fsId)
-            putExtra(Prefs.EXTRA_SOLID_PATH, preset.path)
+
+            putExtra(Prefs.EXTRA_SOLID_PANEL, activePanel)
+            putExtra(Prefs.EXTRA_SOLID_P1_FS_ID, p1.fsId)
+            putExtra(Prefs.EXTRA_SOLID_P1_PATH, p1.path)
+            if (p2 != null) {
+                putExtra(Prefs.EXTRA_SOLID_P2_FS_ID, p2.fsId)
+                putExtra(Prefs.EXTRA_SOLID_P2_PATH, p2.path)
+            }
+
             addFlags(Intent.FLAG_ACTIVITY_FORWARD_RESULT)
             removeFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             removeFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)

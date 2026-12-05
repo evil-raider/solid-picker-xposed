@@ -61,13 +61,12 @@
     <string name="saved_toast">Saved</string>
 
     <!-- PathChooserActivity -->
-    <string name="chooser_title">Open in Solid Explorer</string>
-    <string name="chooser_countdown">Auto-opening default in %1$d s…</string>
-    <string name="chooser_hint_pick_path">Now pick a path</string>
-    <string name="chooser_hint_pick_panel">Now pick Panel 1 or 2</string>
-    <string name="chooser_panel_section">Panel</string>
+    <string name="chooser_countdown">Auto-opening in %1$d s…</string>
     <string name="chooser_panel_1">Panel 1</string>
     <string name="chooser_panel_2">Panel 2</string>
-    <string name="chooser_path_section">Path</string>
+    <string name="chooser_block_panel1">Panel 1 (local)</string>
+    <string name="chooser_block_panel2">Panel 2 (network)</string>
+    <string name="chooser_default_24h_short">24h</string>
+    <string name="chooser_no_network_paths">No network paths added yet</string>
     <string name="chooser_system_picker">System picker</string>
 </resources>

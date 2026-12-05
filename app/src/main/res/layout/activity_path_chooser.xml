@@ -6,7 +6,7 @@
     android:layout_height="match_parent"
     android:clickable="true"
     android:focusable="true"
-    android:padding="20dp">
+    android:padding="16dp">
 
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/chooserCard"
@@ -15,60 +15,43 @@
         android:layout_gravity="center"
         android:clickable="true"
         android:focusable="true"
-        app:cardCornerRadius="20dp"
+        app:cardCornerRadius="16dp"
         app:cardElevation="8dp">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="18dp">
+            android:padding="16dp">
 
-            <!-- Title & Countdown -->
-            <TextView
-                android:id="@+id/tvChooserTitle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/chooser_title"
-                android:textAppearance="?attr/textAppearanceTitleMedium"
-                android:textStyle="bold" />
-
+            <!-- Countdown -->
             <TextView
                 android:id="@+id/tvCountdown"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
                 android:textAppearance="?attr/textAppearanceBodySmall" />
 
             <com.google.android.material.progressindicator.LinearProgressIndicator
                 android:id="@+id/progressTimer"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:layout_marginBottom="14dp"
-                android:max="3000"
-                android:progress="3000" />
+                android:layout_marginTop="4dp"
+                android:layout_marginBottom="12dp"
+                android:max="4000"
+                android:progress="4000" />
 
-            <!-- Region 1: Panel Selector -->
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="6dp"
-                android:text="@string/chooser_panel_section"
-                android:textAppearance="?attr/textAppearanceLabelLarge"
-                android:textColor="?attr/colorPrimary" />
-
+            <!-- Region 1: Active Panel Selector (no extra label above) -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="16dp"
+                android:layout_marginBottom="10dp"
                 android:orientation="horizontal">
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnPanel1"
                     style="?attr/materialButtonOutlinedStyle"
                     android:layout_width="0dp"
-                    android:layout_height="48dp"
+                    android:layout_height="44dp"
                     android:layout_marginEnd="8dp"
                     android:layout_weight="1"
                     android:text="@string/chooser_panel_1"
@@ -78,32 +61,70 @@
                     android:id="@+id/btnPanel2"
                     style="?attr/materialButtonOutlinedStyle"
                     android:layout_width="0dp"
-                    android:layout_height="48dp"
+                    android:layout_height="44dp"
                     android:layout_weight="1"
                     android:text="@string/chooser_panel_2"
                     app:cornerRadius="10dp" />
             </LinearLayout>
 
-            <!-- Region 2: Paths List -->
-            <TextView
+            <com.google.android.material.divider.MaterialDivider
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="6dp"
-                android:text="@string/chooser_path_section"
-                android:textAppearance="?attr/textAppearanceLabelLarge"
-                android:textColor="?attr/colorPrimary" />
+                android:layout_marginBottom="10dp"
+                app:dividerColor="?attr/colorOutlineVariant"
+                app:dividerThickness="2dp" />
 
+            <!-- Scrollable container for Panel 1 (Local) & Panel 2 (Network) blocks -->
             <ScrollView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp"
-                android:maxHeight="280dp">
+                android:layout_marginBottom="8dp"
+                android:maxHeight="380dp">
 
                 <LinearLayout
-                    android:id="@+id/containerPaths"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical" />
+                    android:orientation="vertical">
+
+                    <!-- Region 2: Panel 1 (Local Paths) -->
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="6dp"
+                        android:text="@string/chooser_block_panel1"
+                        android:textAppearance="?attr/textAppearanceLabelLarge"
+                        android:textColor="?attr/colorPrimary" />
+
+                    <LinearLayout
+                        android:id="@+id/containerPanel1Paths"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="8dp"
+                        android:orientation="vertical" />
+
+                    <com.google.android.material.divider.MaterialDivider
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:layout_marginBottom="10dp"
+                        app:dividerColor="?attr/colorOutlineVariant"
+                        app:dividerThickness="2dp" />
+
+                    <!-- Region 3: Panel 2 (Network Paths) -->
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="6dp"
+                        android:text="@string/chooser_block_panel2"
+                        android:textAppearance="?attr/textAppearanceLabelLarge"
+                        android:textColor="?attr/colorPrimary" />
+
+                    <LinearLayout
+                        android:id="@+id/containerPanel2Paths"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+                </LinearLayout>
             </ScrollView>
 
             <!-- Bottom Actions -->

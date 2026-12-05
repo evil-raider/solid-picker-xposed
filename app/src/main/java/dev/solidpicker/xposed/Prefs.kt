@@ -21,14 +21,24 @@ object Prefs {
     const val KEY_SYNCED_NETWORKS = "synced_networks"
     const val KEY_DEBUG_LOG = "debug_log"
 
+    // 24-hour temporary default per panel
+    const val KEY_TEMP_P1_PATH = "temp_default_p1_path"
+    const val KEY_TEMP_P1_EXPIRES = "temp_default_p1_expires"
+    const val KEY_TEMP_P2_FS_ID = "temp_default_p2_fs_id"
+    const val KEY_TEMP_P2_PATH = "temp_default_p2_path"
+    const val KEY_TEMP_P2_EXPIRES = "temp_default_p2_expires"
+
     const val DEFAULT_TARGET_PACKAGE = "pl.solidexplorer2"
     const val DEFAULT_FOLDER = ""
+    const val DAY_MS = 24L * 60L * 60L * 1000L
 
     // Cross-process Intent extras
     const val EXTRA_BYPASSED = "dev.solidpicker.xposed.EXTRA_BYPASSED"
     const val EXTRA_SOLID_PANEL = "dev.solidpicker.xposed.EXTRA_SOLID_PANEL"
-    const val EXTRA_SOLID_FS_ID = "dev.solidpicker.xposed.EXTRA_SOLID_FS_ID"
-    const val EXTRA_SOLID_PATH = "dev.solidpicker.xposed.EXTRA_SOLID_PATH"
+    const val EXTRA_SOLID_P1_FS_ID = "dev.solidpicker.xposed.EXTRA_SOLID_P1_FS_ID"
+    const val EXTRA_SOLID_P1_PATH = "dev.solidpicker.xposed.EXTRA_SOLID_P1_PATH"
+    const val EXTRA_SOLID_P2_FS_ID = "dev.solidpicker.xposed.EXTRA_SOLID_P2_FS_ID"
+    const val EXTRA_SOLID_P2_PATH = "dev.solidpicker.xposed.EXTRA_SOLID_P2_PATH"
     const val EXTRA_TARGET_COMPONENT = "dev.solidpicker.xposed.EXTRA_TARGET_COMPONENT"
     const val EXTRA_ORIGINAL_ACTION = "dev.solidpicker.xposed.EXTRA_ORIGINAL_ACTION"
 
@@ -36,10 +46,6 @@ object Prefs {
     const val ACTION_SYNC_NETWORKS_RESULT = "dev.solidpicker.xposed.ACTION_SYNC_NETWORKS_RESULT"
     const val EXTRA_NETWORKS_JSON = "dev.solidpicker.xposed.EXTRA_NETWORKS_JSON"
 
-    /**
-     * LSPosed intercepts MODE_WORLD_READABLE when xposedsharedprefs=true and the module is active.
-     * If the module is not active in LSPosed, Android throws SecurityException.
-     */
     @SuppressLint("WorldReadableFiles")
     @Suppress("DEPRECATION")
     fun openPrefs(context: Context): Pair<SharedPreferences, Boolean> {
@@ -59,5 +65,46 @@ object Prefs {
 
     fun savePresets(prefs: SharedPreferences, items: List<PresetPath>) {
         prefs.edit().putString(KEY_PRESET_PATHS, PresetPath.toJsonList(items)).apply()
+    }
+
+    fun getActiveTempDefaultP1(prefs: SharedPreferences): String? {
+        val expires = prefs.getLong(KEY_TEMP_P1_EXPIRES, 0L)
+        if (System.currentTimeMillis() >= expires) return null
+        return prefs.getString(KEY_TEMP_P1_PATH, null)?.takeIf { it.isNotBlank() }
+    }
+
+    fun setTempDefaultP1(prefs: SharedPreferences, path: String?) {
+        prefs.edit().apply {
+            if (path.isNullOrBlank()) {
+                remove(KEY_TEMP_P1_PATH)
+                remove(KEY_TEMP_P1_EXPIRES)
+            } else {
+                putString(KEY_TEMP_P1_PATH, path)
+                putLong(KEY_TEMP_P1_EXPIRES, System.currentTimeMillis() + DAY_MS)
+            }
+        }.apply()
+    }
+
+    fun getActiveTempDefaultP2(prefs: SharedPreferences): Pair<Long, String>? {
+        val expires = prefs.getLong(KEY_TEMP_P2_EXPIRES, 0L)
+        if (System.currentTimeMillis() >= expires) return null
+        val fsId = prefs.getLong(KEY_TEMP_P2_FS_ID, -1L)
+        val path = prefs.getString(KEY_TEMP_P2_PATH, null) ?: return null
+        if (fsId <= 0L) return null
+        return fsId to path
+    }
+
+    fun setTempDefaultP2(prefs: SharedPreferences, preset: PresetPath?) {
+        prefs.edit().apply {
+            if (preset == null) {
+                remove(KEY_TEMP_P2_FS_ID)
+                remove(KEY_TEMP_P2_PATH)
+                remove(KEY_TEMP_P2_EXPIRES)
+            } else {
+                putLong(KEY_TEMP_P2_FS_ID, preset.fsId)
+                putString(KEY_TEMP_P2_PATH, preset.path)
+                putLong(KEY_TEMP_P2_EXPIRES, System.currentTimeMillis() + DAY_MS)
+            }
+        }.apply()
     }
 }

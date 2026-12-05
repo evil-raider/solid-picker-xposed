@@ -11,8 +11,8 @@ android {
         applicationId = "dev.solidpicker.xposed"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "2.0.2"
+        versionCode = 8
+        versionName = "2.1.0"
     }
 
     buildTypes {

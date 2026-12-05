@@ -61,13 +61,12 @@
     <string name="saved_toast">Сохранено</string>
 
     <!-- PathChooserActivity -->
-    <string name="chooser_title">Открыть в Solid Explorer</string>
-    <string name="chooser_countdown">Автозапуск по умолчанию через %1$d с…</string>
-    <string name="chooser_hint_pick_path">Теперь выберите путь</string>
-    <string name="chooser_hint_pick_panel">Теперь выберите Панель 1 или 2</string>
-    <string name="chooser_panel_section">Панель</string>
+    <string name="chooser_countdown">Автозапуск через %1$d с…</string>
     <string name="chooser_panel_1">Панель 1</string>
     <string name="chooser_panel_2">Панель 2</string>
-    <string name="chooser_path_section">Путь</string>
+    <string name="chooser_block_panel1">Панель 1</string>
+    <string name="chooser_block_panel2">Панель 2</string>
+    <string name="chooser_default_24h_short">24ч</string>
+    <string name="chooser_no_network_paths">Сетевые пути не добавлены</string>
     <string name="chooser_system_picker">Системный пикер</string>
 </resources>

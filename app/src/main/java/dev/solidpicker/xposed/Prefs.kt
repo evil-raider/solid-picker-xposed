@@ -14,6 +14,7 @@ object Prefs {
     const val KEY_REDIRECT_TREE_CREATE = "redirect_tree_create"
     const val KEY_OVERRIDE_INITIAL_URI = "override_initial_uri"
     const val KEY_DEFAULT_FOLDER = "default_folder"
+    const val KEY_SOLID_SKIP_RECENTS = "solid_skip_recents"
     const val KEY_DEBUG_LOG = "debug_log"
 
     const val DEFAULT_TARGET_PACKAGE = "pl.solidexplorer2"

@@ -31,6 +31,8 @@
     <string name="pref_override_initial">Перезаписывать стартовую папку приложения</string>
     <string name="pref_override_initial_desc">Подставлять выбранную папку, даже если вызывающее приложение указало свой EXTRA_INITIAL_URI.</string>
     <string name="default_folder_hint">Папка во внутренней памяти (пусто = корень, напр. Download)</string>
+    <string name="pref_solid_skip_recents">Открывать корень в Solid Explorer (без «Недавних»)</string>
+    <string name="pref_solid_skip_recents_desc">Пропускает вкладку «Недавние» при вызове Solid Explorer из пикера и сразу открывает вашу стартовую папку (корень). Нужно отметить Solid Explorer в области действия LSPosed.</string>
     <string name="pref_debug_log">Подробные логи в LSPosed</string>
 
     <string name="section_test">Проверка работы</string>

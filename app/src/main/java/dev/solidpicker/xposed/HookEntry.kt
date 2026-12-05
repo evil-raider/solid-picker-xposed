@@ -8,15 +8,23 @@ class HookEntry : IXposedHookLoadPackage {
 
     companion object {
         private const val TAG = "[SolidPicker]"
-        private val TARGET_PACKAGES = setOf(
+        private const val SOLID_EXPLORER_PACKAGE = "pl.solidexplorer2"
+        private val DOCUMENTS_UI_PACKAGES = setOf(
             "com.google.android.documentsui",
             "com.android.documentsui"
         )
     }
 
     override fun handleLoadPackage(lpparam: XC_LoadPackage.LoadPackageParam) {
-        if (lpparam.packageName !in TARGET_PACKAGES) return
-        XposedBridge.log("$TAG Loaded in ${lpparam.packageName} (process=${lpparam.processName})")
-        DocumentsUiHook.install(lpparam)
+        when (lpparam.packageName) {
+            in DOCUMENTS_UI_PACKAGES -> {
+                XposedBridge.log("$TAG Loaded in ${lpparam.packageName} (process=${lpparam.processName})")
+                DocumentsUiHook.install(lpparam)
+            }
+            SOLID_EXPLORER_PACKAGE -> {
+                XposedBridge.log("$TAG Loaded in ${lpparam.packageName} (process=${lpparam.processName})")
+                SolidExplorerHook.install(lpparam)
+            }
+        }
     }
 }

@@ -31,6 +31,8 @@
     <string name="pref_override_initial">Override app-specified initial folder</string>
     <string name="pref_override_initial_desc">Replace EXTRA_INITIAL_URI even when the calling app provided one.</string>
     <string name="default_folder_hint">Default folder relative to Internal Storage (empty = root, e.g. Download)</string>
+    <string name="pref_solid_skip_recents">Open default/root folder in Solid Explorer (skip Recents)</string>
+    <string name="pref_solid_skip_recents_desc">Bypasses Solid Explorer\'s Recents tab when opened as a file picker and opens your normal startup folder. Requires Solid Explorer enabled in LSPosed scope.</string>
     <string name="pref_debug_log">Verbose LSPosed logging</string>
 
     <string name="section_test">Test Pickers</string>

@@ -107,6 +107,7 @@ class MainActivity : AppCompatActivity() {
         bindSwitch(R.id.swOpenDocument, Prefs.KEY_REDIRECT_OPEN_DOCUMENT, true)
         bindSwitch(R.id.swTreeCreate, Prefs.KEY_REDIRECT_TREE_CREATE, true)
         bindSwitch(R.id.swOverrideInitial, Prefs.KEY_OVERRIDE_INITIAL_URI, true)
+        bindSwitch(R.id.swSolidSkipRecents, Prefs.KEY_SOLID_SKIP_RECENTS, true)
         bindSwitch(R.id.swDebugLog, Prefs.KEY_DEBUG_LOG, true)
 
         etDefaultFolder = findViewById(R.id.etDefaultFolder)

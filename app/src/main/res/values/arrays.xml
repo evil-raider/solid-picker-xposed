@@ -3,5 +3,6 @@
     <string-array name="xposed_scope">
         <item>com.google.android.documentsui</item>
         <item>com.android.documentsui</item>
+        <item>pl.solidexplorer2</item>
     </string-array>
 </resources>

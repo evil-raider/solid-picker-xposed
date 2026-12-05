@@ -11,6 +11,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -31,6 +35,11 @@ jobs:
       - name: Build Debug & Release APKs
         run: ./gradlew assembleDebug assembleRelease
 
+      - name: Rename Release APK
+        run: |
+          VERSION="${GITHUB_REF_NAME}"
+          cp app/build/outputs/apk/release/app-release.apk "app/build/outputs/apk/release/SolidPickerXposed-${VERSION}.apk"
+
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
@@ -41,12 +50,14 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: SolidPickerXposed-release-apk
-          path: app/build/outputs/apk/release/*.apk
+          path: app/build/outputs/apk/release/SolidPickerXposed-*.apk
 
       - name: Create GitHub Release (on tag)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: app/build/outputs/apk/release/*.apk
+          name: SolidPicker Xposed ${{ github.ref_name }}
+          generate_release_notes: true
+          files: app/build/outputs/apk/release/SolidPickerXposed-*.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

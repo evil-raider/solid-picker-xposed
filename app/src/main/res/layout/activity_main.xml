@@ -224,6 +224,41 @@
                 android:text="@string/pref_solid_skip_recents_desc"
                 android:textAppearance="?attr/textAppearanceBodySmall" />
 
+            <!-- Solid Explorer Enhancements Section -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                android:text="@string/section_solid_enhancements"
+                android:textAppearance="?attr/textAppearanceTitleSmall"
+                android:textColor="?attr/colorPrimary" />
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/swSolidPinFolders"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/pref_solid_pin_folders" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp"
+                android:text="@string/pref_solid_pin_folders_desc"
+                android:textAppearance="?attr/textAppearanceBodySmall" />
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/swSolidJumpButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/pref_solid_jump_button" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="20dp"
+                android:text="@string/pref_solid_jump_button_desc"
+                android:textAppearance="?attr/textAppearanceBodySmall" />
+
             <!-- System Picker Section -->
             <TextView
                 android:layout_width="match_parent"

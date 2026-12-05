@@ -24,6 +24,7 @@ class HookEntry : IXposedHookLoadPackage {
             SOLID_EXPLORER_PACKAGE -> {
                 XposedBridge.log("$TAG Loaded in ${lpparam.packageName} (process=${lpparam.processName})")
                 SolidExplorerHook.install(lpparam)
+                SolidEnhancementsHook.install(lpparam)
             }
         }
     }

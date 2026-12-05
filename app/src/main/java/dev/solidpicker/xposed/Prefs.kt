@@ -19,6 +19,8 @@ object Prefs {
     const val KEY_PRESET_PATHS = "preset_paths"
     const val KEY_DEFAULT_PRESET_INDEX = "default_preset_index"
     const val KEY_SYNCED_NETWORKS = "synced_networks"
+    const val KEY_SOLID_PIN_FOLDERS = "solid_pin_folders"
+    const val KEY_SOLID_JUMP_BUTTON = "solid_jump_button"
     const val KEY_DEBUG_LOG = "debug_log"
 
     // 24-hour temporary default per panel

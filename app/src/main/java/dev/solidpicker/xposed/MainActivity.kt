@@ -347,6 +347,8 @@ class MainActivity : AppCompatActivity() {
         bindSwitch(R.id.swTreeCreate, Prefs.KEY_REDIRECT_TREE_CREATE, true)
         bindSwitch(R.id.swOverrideInitial, Prefs.KEY_OVERRIDE_INITIAL_URI, true)
         bindSwitch(R.id.swSolidSkipRecents, Prefs.KEY_SOLID_SKIP_RECENTS, true)
+        bindSwitch(R.id.swSolidPinFolders, Prefs.KEY_SOLID_PIN_FOLDERS, true)
+        bindSwitch(R.id.swSolidJumpButton, Prefs.KEY_SOLID_JUMP_BUTTON, true)
         bindSwitch(R.id.swDebugLog, Prefs.KEY_DEBUG_LOG, true)
 
         tvDefaultFolder = findViewById(R.id.tvDefaultFolder)

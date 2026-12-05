@@ -41,6 +41,12 @@
     <string name="pref_solid_skip_recents">Open default/root folder in Solid Explorer (skip Recents)</string>
     <string name="pref_solid_skip_recents_desc">Bypasses Solid Explorer\'s Recents tab when opened as a file picker.</string>
 
+    <string name="section_solid_enhancements">Solid Explorer Enhancements</string>
+    <string name="pref_solid_pin_folders">Pin folders at top (per directory)</string>
+    <string name="pref_solid_pin_folders_desc">Adds "📌 Pin at top / Unpin" to the selection overflow menu (⋮) in Solid Explorer. Pinned folders stay above all other folders in their parent directory.</string>
+    <string name="pref_solid_jump_button">Cyclic jump button (folders ⇅ files)</string>
+    <string name="pref_solid_jump_button_desc">Shows a compact floating ⇅ button above the + FAB to jump cyclically between the start of folders and the start of files.</string>
+
     <string name="section_system_picker">System Picker (Save / Folder Picker)</string>
     <string name="pref_tree_create">Set default folder for Save / Folder picker</string>
     <string name="pref_tree_create_desc">For ACTION_CREATE_DOCUMENT and ACTION_OPEN_DOCUMENT_TREE, jump straight to Internal Storage (or selected folder) instead of Recent.</string>

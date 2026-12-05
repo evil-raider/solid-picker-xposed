@@ -223,14 +223,44 @@ class MainActivity : AppCompatActivity() {
             }
             row.addView(cbDefault)
 
+            val btnUp = MaterialButton(
+                this,
+                null,
+                com.google.android.material.R.attr.borderlessButtonStyle
+            ).apply {
+                text = "↑"
+                minWidth = (36 * density).toInt()
+                minimumWidth = (36 * density).toInt()
+                isEnabled = index > 0
+                setOnClickListener {
+                    movePreset(index, index - 1)
+                }
+            }
+            row.addView(btnUp)
+
+            val btnDown = MaterialButton(
+                this,
+                null,
+                com.google.android.material.R.attr.borderlessButtonStyle
+            ).apply {
+                text = "↓"
+                minWidth = (36 * density).toInt()
+                minimumWidth = (36 * density).toInt()
+                isEnabled = index < presets.lastIndex
+                setOnClickListener {
+                    movePreset(index, index + 1)
+                }
+            }
+            row.addView(btnDown)
+
             val btnDelete = MaterialButton(
                 this,
                 null,
                 com.google.android.material.R.attr.borderlessButtonStyle
             ).apply {
                 text = "✕"
-                minWidth = (40 * density).toInt()
-                minimumWidth = (40 * density).toInt()
+                minWidth = (36 * density).toInt()
+                minimumWidth = (36 * density).toInt()
                 setOnClickListener {
                     removePresetAt(index)
                 }
@@ -241,6 +271,24 @@ class MainActivity : AppCompatActivity() {
             card.addView(outer)
             containerPresetList.addView(card)
         }
+    }
+
+    private fun movePreset(fromIndex: Int, toIndex: Int) {
+        val current = Prefs.getPresets(prefs).toMutableList()
+        if (fromIndex !in current.indices || toIndex !in current.indices) return
+        val item = current.removeAt(fromIndex)
+        current.add(toIndex, item)
+
+        val oldDefault = prefs.getInt(Prefs.KEY_DEFAULT_PRESET_INDEX, 0)
+        val newDefault = when (oldDefault) {
+            fromIndex -> toIndex
+            toIndex -> fromIndex
+            else -> oldDefault
+        }.coerceIn(0, current.lastIndex)
+
+        Prefs.savePresets(prefs, current)
+        prefs.edit().putInt(Prefs.KEY_DEFAULT_PRESET_INDEX, newDefault).apply()
+        renderPresetList()
     }
 
     private fun addPreset(newPreset: PresetPath) {

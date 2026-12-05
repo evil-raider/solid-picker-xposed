@@ -1,8 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.SolidPicker" parent="Theme.Material3.DayNight.NoActionBar" />
+    <style name="ShapeAppearance.SolidPicker.Button" parent="ShapeAppearance.Material3.SmallComponent">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">10dp</item>
+    </style>
+
+    <style name="Widget.SolidPicker.Button" parent="Widget.Material3.Button">
+        <item name="shapeAppearanceOverlay">@style/ShapeAppearance.SolidPicker.Button</item>
+    </style>
+
+    <style name="Widget.SolidPicker.Button.Outlined" parent="Widget.Material3.Button.OutlinedButton">
+        <item name="shapeAppearanceOverlay">@style/ShapeAppearance.SolidPicker.Button</item>
+    </style>
+
+    <style name="Theme.SolidPicker" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="materialButtonStyle">@style/Widget.SolidPicker.Button</item>
+        <item name="materialButtonOutlinedStyle">@style/Widget.SolidPicker.Button.Outlined</item>
+    </style>
 
     <style name="Theme.SolidPicker.Dialog" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="materialButtonStyle">@style/Widget.SolidPicker.Button</item>
+        <item name="materialButtonOutlinedStyle">@style/Widget.SolidPicker.Button.Outlined</item>
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:backgroundDimEnabled">true</item>

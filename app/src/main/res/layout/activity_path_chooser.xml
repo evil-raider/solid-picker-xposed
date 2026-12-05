@@ -71,7 +71,8 @@
                     android:layout_height="48dp"
                     android:layout_marginEnd="8dp"
                     android:layout_weight="1"
-                    android:text="@string/chooser_panel_1" />
+                    android:text="@string/chooser_panel_1"
+                    app:cornerRadius="10dp" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnPanel2"
@@ -79,7 +80,8 @@
                     android:layout_width="0dp"
                     android:layout_height="48dp"
                     android:layout_weight="1"
-                    android:text="@string/chooser_panel_2" />
+                    android:text="@string/chooser_panel_2"
+                    app:cornerRadius="10dp" />
             </LinearLayout>
 
             <!-- Region 2: Paths List -->

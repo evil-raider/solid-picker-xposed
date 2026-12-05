@@ -100,6 +100,7 @@ class PathChooserActivity : AppCompatActivity() {
                 isSingleLine = false
                 maxLines = 6
                 ellipsize = null
+                cornerRadius = (10 * density).toInt()
                 setPadding(padH, padV, padH, padV)
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,

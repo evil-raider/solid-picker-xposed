@@ -22,10 +22,8 @@ object DocumentsUiHook {
     private const val TAG = "[SolidPicker]"
     private const val TRAMPOLINE_ACTIVITY_CLASS = "com.android.documentsui.picker.TrampolineActivity"
     private const val PICK_ACTIVITY_CLASS = "com.android.documentsui.picker.PickActivity"
-    private const val BASE_ACTIVITY_CLASS = "com.android.documentsui.BaseActivity"
     private const val DOCUMENTS_PROVIDER_ACTION = "android.content.action.DOCUMENTS_PROVIDER"
-    private const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
-    private const val EXTRA_BYPASSED = "dev.solidpicker.xposed.EXTRA_BYPASSED"
+    private const val EXTERNAL_STORAGE_AUTHORITY = PresetPath.EXTERNAL_STORAGE_AUTHORITY
 
     private val PICKER_ACTIONS = setOf(
         Intent.ACTION_GET_CONTENT,
@@ -49,6 +47,12 @@ object DocumentsUiHook {
     fun install(lpparam: XC_LoadPackage.LoadPackageParam) {
         hookTrampolineActivity(lpparam)
         hookPickActivity(lpparam)
+    }
+
+    private fun reloadPrefsIfChanged() {
+        if (prefs.hasFileChanged()) {
+            prefs.reload()
+        }
     }
 
     /**
@@ -163,13 +167,8 @@ object DocumentsUiHook {
         )
     }
 
-    /**
-     * Checks if this intent should be forwarded directly to the target app's GET_CONTENT Activity.
-     * Returns null if DocumentsUI should handle it (e.g., DocumentsProvider root, CREATE_DOCUMENT,
-     * OPEN_DOCUMENT_TREE, or module disabled).
-     */
     private fun computeDirectForwardIfEnabled(activity: Activity): Intent? {
-        prefs.reload()
+        reloadPrefsIfChanged()
         if (!prefs.getBoolean(Prefs.KEY_ENABLED, true)) return null
 
         val intent = activity.intent ?: return null
@@ -186,7 +185,6 @@ object DocumentsUiHook {
 
             Intent.ACTION_OPEN_DOCUMENT -> {
                 if (!prefs.getBoolean(Prefs.KEY_REDIRECT_OPEN_DOCUMENT, true)) return null
-                // If the target app has a native DocumentsProvider, let PickActivity open its root
                 if (findTargetProviderRootUri(activity, targetPackage, requiredFlag = 0) != null) {
                     return null
                 }
@@ -198,7 +196,7 @@ object DocumentsUiHook {
     }
 
     private fun handlePickBeforeOnCreate(activity: Activity) {
-        prefs.reload()
+        reloadPrefsIfChanged()
         if (!prefs.getBoolean(Prefs.KEY_ENABLED, true)) {
             log("Module disabled in settings, skipping")
             return
@@ -263,15 +261,37 @@ object DocumentsUiHook {
 
                 val defaultFolder = prefs.getString(Prefs.KEY_DEFAULT_FOLDER, Prefs.DEFAULT_FOLDER)
                     ?.trim()
-                    ?.trim('/')
                     .orEmpty()
-                val initialUri = if (defaultFolder.isEmpty()) {
-                    DocumentsContract.buildRootUri(EXTERNAL_STORAGE_AUTHORITY, "primary")
-                } else {
-                    DocumentsContract.buildDocumentUri(EXTERNAL_STORAGE_AUTHORITY, "primary:$defaultFolder")
-                }
+                val initialUri = buildExternalStorageInitialUri(defaultFolder)
                 applyInitialUri(intent, initialUri, forceOverride = true)
-                log("$action -> Internal Storage initial URI: $initialUri")
+                log("$action -> Storage initial URI: $initialUri")
+            }
+        }
+    }
+
+    /**
+     * Builds initial URI supporting both legacy relative primary paths ("Download") and full
+     * volume-qualified document IDs ("primary:Download", "1234-5678:Photos", "1234-5678:").
+     */
+    private fun buildExternalStorageInitialUri(savedFolder: String): Uri {
+        if (savedFolder.isEmpty()) {
+            return DocumentsContract.buildRootUri(EXTERNAL_STORAGE_AUTHORITY, "primary")
+        }
+        return if (savedFolder.contains(":")) {
+            val parts = savedFolder.split(":", limit = 2)
+            val vol = parts[0].ifBlank { "primary" }
+            val rel = parts.getOrElse(1) { "" }.trim('/')
+            if (rel.isEmpty()) {
+                DocumentsContract.buildRootUri(EXTERNAL_STORAGE_AUTHORITY, vol)
+            } else {
+                DocumentsContract.buildDocumentUri(EXTERNAL_STORAGE_AUTHORITY, "$vol:$rel")
+            }
+        } else {
+            val rel = savedFolder.trim('/')
+            if (rel.isEmpty()) {
+                DocumentsContract.buildRootUri(EXTERNAL_STORAGE_AUTHORITY, "primary")
+            } else {
+                DocumentsContract.buildDocumentUri(EXTERNAL_STORAGE_AUTHORITY, "primary:$rel")
             }
         }
     }
@@ -428,7 +448,7 @@ object DocumentsUiHook {
     }
 
     private fun log(message: String) {
-        if (prefs.getBoolean(Prefs.KEY_DEBUG_LOG, true)) {
+        if (prefs.getBoolean(Prefs.KEY_DEBUG_LOG, false)) {
             XposedBridge.log("$TAG $message")
         }
     }

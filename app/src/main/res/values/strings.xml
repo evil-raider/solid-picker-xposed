@@ -30,7 +30,11 @@
     <string name="dialog_pick_network_title">Add Solid Explorer Network / Cloud</string>
     <string name="no_synced_networks">No network/cloud locations synced yet. Open Solid Explorer once (with Solid Explorer enabled in LSPosed scope), then try again.</string>
     <string name="preset_added_toast">Added: %1$s</string>
-    <string name="preset_cannot_delete_last">At least one preset path is required</string>
+    <string name="preset_cannot_delete_last">At least one local path is required</string>
+    <string name="preset_group_local">Panel 1 — Local paths</string>
+    <string name="preset_group_network">Panel 2 — Network paths</string>
+    <string name="err_unsupported_folder_provider">Please pick a folder from device storage or SD card.</string>
+    <string name="err_no_picker_handler">No file picker app available on this device.</string>
 
     <string name="section_behavior">Redirect Rules</string>
     <string name="pref_enabled">Enable module</string>

@@ -17,7 +17,9 @@ object Prefs {
     const val KEY_SOLID_SKIP_RECENTS = "solid_skip_recents"
     const val KEY_SHOW_CHOOSER_DIALOG = "show_chooser_dialog"
     const val KEY_PRESET_PATHS = "preset_paths"
-    const val KEY_DEFAULT_PRESET_INDEX = "default_preset_index"
+    const val KEY_DEFAULT_PRESET_INDEX = "default_preset_index" // legacy fallback
+    const val KEY_DEFAULT_LOCAL_PATH = "default_local_path"
+    const val KEY_DEFAULT_NETWORK_KEY = "default_network_key"
     const val KEY_SYNCED_NETWORKS = "synced_networks"
     const val KEY_SOLID_PIN_FOLDERS = "solid_pin_folders"
     const val KEY_SOLID_JUMP_BUTTON = "solid_jump_button"
@@ -70,6 +72,41 @@ object Prefs {
 
     fun savePresets(prefs: SharedPreferences, items: List<PresetPath>) {
         prefs.edit().putString(KEY_PRESET_PATHS, PresetPath.toJsonList(items)).apply()
+    }
+
+    fun networkKey(preset: PresetPath): String = "${preset.fsId}:${preset.path}"
+
+    fun getDefaultLocalIndex(prefs: SharedPreferences, localPresets: List<PresetPath>): Int {
+        if (localPresets.isEmpty()) return 0
+        val savedPath = prefs.getString(KEY_DEFAULT_LOCAL_PATH, null)
+        if (!savedPath.isNullOrBlank()) {
+            val idx = localPresets.indexOfFirst { it.path == savedPath }
+            if (idx >= 0) return idx
+        }
+        // Fallback to legacy single index if present
+        val allPresets = getPresets(prefs)
+        val legacy = allPresets.getOrNull(prefs.getInt(KEY_DEFAULT_PRESET_INDEX, 0))
+        if (legacy != null && !legacy.isNetwork) {
+            val idx = localPresets.indexOfFirst { it.path == legacy.path }
+            if (idx >= 0) return idx
+        }
+        return 0
+    }
+
+    fun getDefaultNetworkIndex(prefs: SharedPreferences, networkPresets: List<PresetPath>): Int {
+        if (networkPresets.isEmpty()) return -1
+        val savedKey = prefs.getString(KEY_DEFAULT_NETWORK_KEY, null)
+        if (!savedKey.isNullOrBlank()) {
+            val idx = networkPresets.indexOfFirst { networkKey(it) == savedKey }
+            if (idx >= 0) return idx
+        }
+        val allPresets = getPresets(prefs)
+        val legacy = allPresets.getOrNull(prefs.getInt(KEY_DEFAULT_PRESET_INDEX, 0))
+        if (legacy != null && legacy.isNetwork) {
+            val idx = networkPresets.indexOfFirst { networkKey(it) == networkKey(legacy) }
+            if (idx >= 0) return idx
+        }
+        return 0
     }
 
     fun getActiveTempDefaultP1(prefs: SharedPreferences): String? {

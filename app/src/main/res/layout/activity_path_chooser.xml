@@ -77,10 +77,10 @@
 
             <!-- Scrollable container for Panel 1 (Local) & Panel 2 (Network) blocks -->
             <ScrollView
+                android:id="@+id/scrollChooserPaths"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="8dp"
-                android:maxHeight="380dp">
+                android:layout_marginBottom="8dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"

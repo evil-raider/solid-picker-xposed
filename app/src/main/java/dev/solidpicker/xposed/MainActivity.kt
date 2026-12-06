@@ -1,5 +1,6 @@
 package dev.solidpicker.xposed
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
@@ -14,6 +15,7 @@ import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -21,6 +23,7 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.slider.Slider
 import com.google.android.material.textfield.TextInputEditText
 
 class MainActivity : AppCompatActivity() {
@@ -52,10 +55,19 @@ class MainActivity : AppCompatActivity() {
     ) { result ->
         val uri = result.data?.data ?: return@registerForActivityResult
         if (result.resultCode != RESULT_OK) return@registerForActivityResult
-        val parsed = PresetPath.parseExternalStorageTreeUri(uri) ?: return@registerForActivityResult
-        val (absPath, relPath) = parsed
-        val label = relPath.substringAfterLast('/').ifBlank { getString(R.string.default_folder_root) }
-        addPreset(PresetPath(label = label, path = absPath, fsId = 0L))
+        val parsed = PresetPath.parseExternalStorageTreeUri(uri)
+        if (parsed == null) {
+            Toast.makeText(this, R.string.err_unsupported_folder_provider, Toast.LENGTH_SHORT).show()
+            return@registerForActivityResult
+        }
+        val label = parsed.relativePath.substringAfterLast('/').ifBlank {
+            if (parsed.volume.equals("primary", ignoreCase = true)) {
+                getString(R.string.default_folder_root)
+            } else {
+                parsed.volume
+            }
+        }
+        addPreset(PresetPath(label = label, path = parsed.absolutePath, fsId = 0L))
     }
 
     private val pickDefaultFolderLauncher = registerForActivityResult(
@@ -63,9 +75,17 @@ class MainActivity : AppCompatActivity() {
     ) { result ->
         val uri = result.data?.data ?: return@registerForActivityResult
         if (result.resultCode != RESULT_OK) return@registerForActivityResult
-        val parsed = PresetPath.parseExternalStorageTreeUri(uri) ?: return@registerForActivityResult
-        val (_, relPath) = parsed
-        prefs.edit().putString(Prefs.KEY_DEFAULT_FOLDER, relPath).apply()
+        val parsed = PresetPath.parseExternalStorageTreeUri(uri)
+        if (parsed == null) {
+            Toast.makeText(this, R.string.err_unsupported_folder_provider, Toast.LENGTH_SHORT).show()
+            return@registerForActivityResult
+        }
+        val valueToSave = if (parsed.volume.equals("primary", ignoreCase = true) && parsed.relativePath.isEmpty()) {
+            ""
+        } else {
+            parsed.documentId
+        }
+        prefs.edit().putString(Prefs.KEY_DEFAULT_FOLDER, valueToSave).apply()
         updateDefaultFolderDisplay()
         Toast.makeText(this, R.string.saved_toast, Toast.LENGTH_SHORT).show()
     }
@@ -83,6 +103,16 @@ class MainActivity : AppCompatActivity() {
         bindPresetControls()
         bindBehaviorControls()
         bindTestControls()
+    }
+
+    private fun safeLaunch(launcher: ActivityResultLauncher<Intent>, intent: Intent) {
+        try {
+            launcher.launch(intent)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, R.string.err_no_picker_handler, Toast.LENGTH_SHORT).show()
+        } catch (_: Throwable) {
+            Toast.makeText(this, R.string.err_no_picker_handler, Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun bindStatusCard() {
@@ -117,8 +147,8 @@ class MainActivity : AppCompatActivity() {
         updateTargetStatus(currentTarget)
 
         findViewById<Button>(R.id.btnSaveTarget).setOnClickListener {
-            val pkg = etTargetPackage.text?.toString()?.trim().orEmpty()
-                .ifEmpty { Prefs.DEFAULT_TARGET_PACKAGE }
+            val raw = etTargetPackage.text?.toString()?.trim().orEmpty()
+            val pkg = raw.replace(Regex("\\s+"), "").ifEmpty { Prefs.DEFAULT_TARGET_PACKAGE }
             etTargetPackage.setText(pkg)
             prefs.edit().putString(Prefs.KEY_TARGET_PACKAGE, pkg).apply()
             updateTargetStatus(pkg)
@@ -139,7 +169,7 @@ class MainActivity : AppCompatActivity() {
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
                 putExtra(Prefs.EXTRA_BYPASSED, true)
             }
-            addLocalPresetLauncher.launch(intent)
+            safeLaunch(addLocalPresetLauncher, intent)
         }
 
         findViewById<Button>(R.id.btnAddSolidNetwork).setOnClickListener {
@@ -149,15 +179,53 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderPresetList() {
         containerPresetList.removeAllViews()
-        val presets = Prefs.getPresets(prefs)
-        val defaultIdx = prefs.getInt(Prefs.KEY_DEFAULT_PRESET_INDEX, 0)
-            .coerceIn(0, (presets.size - 1).coerceAtLeast(0))
+        val allPresets = Prefs.getPresets(prefs)
+        val locals = allPresets.filter { !it.isNetwork }
+        val networks = allPresets.filter { it.isNetwork }
 
+        val defaultLocalIdx = Prefs.getDefaultLocalIndex(prefs, locals)
+        val defaultNetworkIdx = Prefs.getDefaultNetworkIndex(prefs, networks)
+
+        renderPresetGroup(
+            headerRes = R.string.preset_group_local,
+            items = locals,
+            defaultIndex = defaultLocalIdx,
+            isNetworkGroup = false
+        )
+        if (networks.isNotEmpty()) {
+            renderPresetGroup(
+                headerRes = R.string.preset_group_network,
+                items = networks,
+                defaultIndex = defaultNetworkIdx,
+                isNetworkGroup = true
+            )
+        }
+    }
+
+    private fun renderPresetGroup(
+        headerRes: Int,
+        items: List<PresetPath>,
+        defaultIndex: Int,
+        isNetworkGroup: Boolean
+    ) {
         val density = resources.displayMetrics.density
         val pad = (10 * density).toInt()
         val marginBottom = (8 * density).toInt()
 
-        presets.forEachIndexed { index, preset ->
+        val tvHeader = TextView(this).apply {
+            setText(headerRes)
+            setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_LabelLarge)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (6 * density).toInt()
+                this.bottomMargin = (6 * density).toInt()
+            }
+        }
+        containerPresetList.addView(tvHeader)
+
+        items.forEachIndexed { index, preset ->
             val card = MaterialCardView(this).apply {
                 radius = 12 * density
                 strokeWidth = (1 * density).toInt()
@@ -174,7 +242,6 @@ class MainActivity : AppCompatActivity() {
                 setPadding(pad, pad, pad, pad)
             }
 
-            // Full wrapped path text (never truncated)
             val prefix = if (preset.isNetwork) "🌐 " else "📁 "
             val tvLabel = TextView(this).apply {
                 text = "$prefix${preset.label}"
@@ -196,7 +263,6 @@ class MainActivity : AppCompatActivity() {
                 outer.addView(tvPath)
             }
 
-            // Bottom row: "Default" checkbox + Delete button
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -210,14 +276,18 @@ class MainActivity : AppCompatActivity() {
 
             val cbDefault = CheckBox(this).apply {
                 text = getString(R.string.preset_default_cb)
-                isChecked = index == defaultIdx
+                isChecked = index == defaultIndex
                 layoutParams = LinearLayout.LayoutParams(
                     0,
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     1f
                 )
                 setOnClickListener {
-                    prefs.edit().putInt(Prefs.KEY_DEFAULT_PRESET_INDEX, index).apply()
+                    if (isNetworkGroup) {
+                        prefs.edit().putString(Prefs.KEY_DEFAULT_NETWORK_KEY, Prefs.networkKey(preset)).apply()
+                    } else {
+                        prefs.edit().putString(Prefs.KEY_DEFAULT_LOCAL_PATH, preset.path).apply()
+                    }
                     renderPresetList()
                 }
             }
@@ -233,7 +303,7 @@ class MainActivity : AppCompatActivity() {
                 minimumWidth = (36 * density).toInt()
                 isEnabled = index > 0
                 setOnClickListener {
-                    movePreset(index, index - 1)
+                    movePresetWithinGroup(isNetworkGroup, index, index - 1)
                 }
             }
             row.addView(btnUp)
@@ -246,9 +316,9 @@ class MainActivity : AppCompatActivity() {
                 text = "↓"
                 minWidth = (36 * density).toInt()
                 minimumWidth = (36 * density).toInt()
-                isEnabled = index < presets.lastIndex
+                isEnabled = index < items.lastIndex
                 setOnClickListener {
-                    movePreset(index, index + 1)
+                    movePresetWithinGroup(isNetworkGroup, index, index + 1)
                 }
             }
             row.addView(btnDown)
@@ -262,7 +332,7 @@ class MainActivity : AppCompatActivity() {
                 minWidth = (36 * density).toInt()
                 minimumWidth = (36 * density).toInt()
                 setOnClickListener {
-                    removePresetAt(index)
+                    removePresetFromGroup(isNetworkGroup, index)
                 }
             }
             row.addView(btnDelete)
@@ -273,21 +343,15 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun movePreset(fromIndex: Int, toIndex: Int) {
-        val current = Prefs.getPresets(prefs).toMutableList()
-        if (fromIndex !in current.indices || toIndex !in current.indices) return
-        val item = current.removeAt(fromIndex)
-        current.add(toIndex, item)
-
-        val oldDefault = prefs.getInt(Prefs.KEY_DEFAULT_PRESET_INDEX, 0)
-        val newDefault = when (oldDefault) {
-            fromIndex -> toIndex
-            toIndex -> fromIndex
-            else -> oldDefault
-        }.coerceIn(0, current.lastIndex)
-
-        Prefs.savePresets(prefs, current)
-        prefs.edit().putInt(Prefs.KEY_DEFAULT_PRESET_INDEX, newDefault).apply()
+    private fun movePresetWithinGroup(isNetworkGroup: Boolean, fromIndex: Int, toIndex: Int) {
+        val all = Prefs.getPresets(prefs)
+        val locals = all.filter { !it.isNetwork }.toMutableList()
+        val networks = all.filter { it.isNetwork }.toMutableList()
+        val group = if (isNetworkGroup) networks else locals
+        if (fromIndex !in group.indices || toIndex !in group.indices) return
+        val item = group.removeAt(fromIndex)
+        group.add(toIndex, item)
+        Prefs.savePresets(prefs, locals + networks)
         renderPresetList()
     }
 
@@ -301,22 +365,24 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun removePresetAt(index: Int) {
-        val current = Prefs.getPresets(prefs).toMutableList()
-        if (current.size <= 1) {
-            Toast.makeText(this, R.string.preset_cannot_delete_last, Toast.LENGTH_SHORT).show()
-            return
-        }
-        current.removeAt(index)
-        val oldDefault = prefs.getInt(Prefs.KEY_DEFAULT_PRESET_INDEX, 0)
-        val newDefault = when {
-            oldDefault == index -> 0
-            oldDefault > index -> oldDefault - 1
-            else -> oldDefault
-        }.coerceIn(0, current.lastIndex)
+    private fun removePresetFromGroup(isNetworkGroup: Boolean, indexInGroup: Int) {
+        val all = Prefs.getPresets(prefs)
+        val locals = all.filter { !it.isNetwork }.toMutableList()
+        val networks = all.filter { it.isNetwork }.toMutableList()
 
-        Prefs.savePresets(prefs, current)
-        prefs.edit().putInt(Prefs.KEY_DEFAULT_PRESET_INDEX, newDefault).apply()
+        if (!isNetworkGroup) {
+            if (locals.size <= 1) {
+                Toast.makeText(this, R.string.preset_cannot_delete_last, Toast.LENGTH_SHORT).show()
+                return
+            }
+            if (indexInGroup !in locals.indices) return
+            locals.removeAt(indexInGroup)
+        } else {
+            if (indexInGroup !in networks.indices) return
+            networks.removeAt(indexInGroup)
+        }
+
+        Prefs.savePresets(prefs, locals + networks)
         renderPresetList()
     }
 
@@ -349,10 +415,10 @@ class MainActivity : AppCompatActivity() {
         bindSwitch(R.id.swSolidSkipRecents, Prefs.KEY_SOLID_SKIP_RECENTS, true)
         bindSwitch(R.id.swSolidPinFolders, Prefs.KEY_SOLID_PIN_FOLDERS, true)
         bindSwitch(R.id.swSolidJumpButton, Prefs.KEY_SOLID_JUMP_BUTTON, true)
-        bindSwitch(R.id.swDebugLog, Prefs.KEY_DEBUG_LOG, true)
+        bindSwitch(R.id.swDebugLog, Prefs.KEY_DEBUG_LOG, false)
 
         val tvJumpAlpha = findViewById<TextView>(R.id.tvJumpAlpha)
-        val sliderJumpAlpha = findViewById<com.google.android.material.slider.Slider>(R.id.sliderJumpAlpha)
+        val sliderJumpAlpha = findViewById<Slider>(R.id.sliderJumpAlpha)
         val currentAlpha = prefs.getInt(Prefs.KEY_SOLID_JUMP_ALPHA, Prefs.DEFAULT_JUMP_ALPHA)
             .coerceIn(15, 100)
         val snappedAlpha = ((currentAlpha + 2) / 5) * 5
@@ -361,8 +427,14 @@ class MainActivity : AppCompatActivity() {
         sliderJumpAlpha.addOnChangeListener { _, value, _ ->
             val pct = value.toInt().coerceIn(15, 100)
             tvJumpAlpha.text = getString(R.string.pref_solid_jump_alpha, pct)
-            prefs.edit().putInt(Prefs.KEY_SOLID_JUMP_ALPHA, pct).apply()
         }
+        sliderJumpAlpha.addOnSliderTouchListener(object : Slider.OnSliderTouchListener {
+            override fun onStartTrackingTouch(slider: Slider) = Unit
+            override fun onStopTrackingTouch(slider: Slider) {
+                val pct = slider.value.toInt().coerceIn(15, 100)
+                prefs.edit().putInt(Prefs.KEY_SOLID_JUMP_ALPHA, pct).apply()
+            }
+        })
 
         tvDefaultFolder = findViewById(R.id.tvDefaultFolder)
         updateDefaultFolderDisplay()
@@ -371,7 +443,7 @@ class MainActivity : AppCompatActivity() {
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
                 putExtra(Prefs.EXTRA_BYPASSED, true)
             }
-            pickDefaultFolderLauncher.launch(intent)
+            safeLaunch(pickDefaultFolderLauncher, intent)
         }
 
         findViewById<Button>(R.id.btnResetDefaultFolder).setOnClickListener {
@@ -383,10 +455,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateDefaultFolderDisplay() {
         val folder = prefs.getString(Prefs.KEY_DEFAULT_FOLDER, Prefs.DEFAULT_FOLDER)?.trim().orEmpty()
-        val display = if (folder.isEmpty()) {
-            getString(R.string.default_folder_root)
-        } else {
-            "/storage/emulated/0/$folder"
+        val display = when {
+            folder.isEmpty() -> getString(R.string.default_folder_root)
+            folder.contains(":") -> {
+                val parts = folder.split(":", limit = 2)
+                val vol = parts[0]
+                val rel = parts.getOrElse(1) { "" }.trim('/')
+                val base = if (vol.equals("primary", ignoreCase = true)) "/storage/emulated/0" else "/storage/$vol"
+                if (rel.isEmpty()) base else "$base/$rel"
+            }
+            else -> "/storage/emulated/0/${folder.trim('/')}"
         }
         tvDefaultFolder.text = getString(R.string.default_folder_display, display)
     }
@@ -407,7 +485,7 @@ class MainActivity : AppCompatActivity() {
                 type = "*/*"
                 addCategory(Intent.CATEGORY_OPENABLE)
             }
-            pickerLauncher.launch(intent)
+            safeLaunch(pickerLauncher, intent)
         }
 
         findViewById<Button>(R.id.btnTestOpenDoc).setOnClickListener {
@@ -415,11 +493,11 @@ class MainActivity : AppCompatActivity() {
                 type = "*/*"
                 addCategory(Intent.CATEGORY_OPENABLE)
             }
-            pickerLauncher.launch(intent)
+            safeLaunch(pickerLauncher, intent)
         }
 
         findViewById<Button>(R.id.btnTestOpenTree).setOnClickListener {
-            pickerLauncher.launch(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE))
+            safeLaunch(pickerLauncher, Intent(Intent.ACTION_OPEN_DOCUMENT_TREE))
         }
     }
 

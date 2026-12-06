@@ -1,2 +1,4 @@
 -keep class dev.solidpicker.xposed.HookEntry { *; }
 -keep class dev.solidpicker.xposed.DocumentsUiHook { *; }
+-keep class dev.solidpicker.xposed.SolidExplorerHook { *; }
+-keep class dev.solidpicker.xposed.SolidEnhancementsHook { *; }

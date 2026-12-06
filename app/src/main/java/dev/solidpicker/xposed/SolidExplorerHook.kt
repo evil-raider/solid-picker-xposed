@@ -20,8 +20,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  * 1. Enables both Panel 1 and Panel 2 inside SolidExplorerPicker.
  * 2. Bypasses hardcoded RecentsPlugin in file picker mode (opens default/root folder).
  * 3. Loads Panel 1's chosen local path AND Panel 2's chosen network path simultaneously,
- *    and switches HorizontalPager to the chosen active panel (1 or 2).
- * 4. Syncs Solid Explorer's configured network/cloud FileSystemDescriptors to SolidPicker app.
+ *    and switches HorizontalPager to the chosen active panel (1 or 2), including onNewIntent.
+ * 4. Syncs Solid Explorer's configured network/cloud FileSystemDescriptors to SolidPicker app
+ *    only when the list actually changes (throttled, zero unnecessary background wakeups).
  */
 object SolidExplorerHook {
 
@@ -33,15 +34,28 @@ object SolidExplorerHook {
     private const val SE_DATABASE_CLASS = "pl.solidexplorer.common.database.SEDatabase"
     private const val SOLID_PICKER_ACTIVITY = "pl.solidexplorer.SolidExplorerPicker"
     private const val SOLID_MAIN_ACTIVITY = "pl.solidexplorer.SolidExplorer"
+    private const val NETWORK_SYNC_COOLDOWN_MS = 60_000L
 
     private val inResolve = ThreadLocal<Boolean>()
     private val panelSwitched: MutableSet<Activity> =
         Collections.newSetFromMap(Collections.synchronizedMap(WeakHashMap()))
     private val syncInFlight = AtomicBoolean(false)
 
+    @Volatile
+    private var lastSyncedJson: String? = null
+
+    @Volatile
+    private var lastSyncCheckMs: Long = 0L
+
     private val prefs: XSharedPreferences by lazy {
         XSharedPreferences(BuildConfig.APPLICATION_ID, Prefs.PREFS_NAME).apply {
             makeWorldReadable()
+        }
+    }
+
+    private fun reloadPrefsIfChanged() {
+        if (prefs.hasFileChanged()) {
+            prefs.reload()
         }
     }
 
@@ -53,7 +67,7 @@ object SolidExplorerHook {
             return
         }
 
-        XposedBridge.log("$TAG Hooking $STARTUP_RESOLVER_CLASS, $SOLID_MAIN_ACTIVITY#isActionPick & Activity#onResume")
+        XposedBridge.log("$TAG Hooking $STARTUP_RESOLVER_CLASS, $SOLID_MAIN_ACTIVITY#isActionPick, Activity#onResume & onNewIntent")
 
         val solidMainClass = XposedHelpers.findClassIfExists(SOLID_MAIN_ACTIVITY, cl)
         if (solidMainClass != null) {
@@ -64,7 +78,7 @@ object SolidExplorerHook {
                     override fun beforeHookedMethod(param: MethodHookParam) {
                         val activity = param.thisObject as? Activity ?: return
                         if (activity.javaClass.name != SOLID_PICKER_ACTIVITY) return
-                        prefs.reload()
+                        reloadPrefsIfChanged()
                         if (!prefs.getBoolean(Prefs.KEY_ENABLED, true)) return
                         if (prefs.getBoolean(Prefs.KEY_SHOW_CHOOSER_DIALOG, true) ||
                             activity.intent?.hasExtra(Prefs.EXTRA_SOLID_PANEL) == true
@@ -84,7 +98,7 @@ object SolidExplorerHook {
             object : XC_MethodHook() {
                 override fun beforeHookedMethod(param: MethodHookParam) {
                     try {
-                        prefs.reload()
+                        reloadPrefsIfChanged()
                         val enabled = prefs.getBoolean(Prefs.KEY_ENABLED, true)
                         if (!enabled) {
                             inResolve.set(false)
@@ -139,6 +153,24 @@ object SolidExplorerHook {
             }
         )
 
+        // Handle singleTop reuse of SolidExplorerPicker so panel switching also works on repeated intents
+        XposedHelpers.findAndHookMethod(
+            Activity::class.java,
+            "onNewIntent",
+            Intent::class.java,
+            object : XC_MethodHook() {
+                override fun afterHookedMethod(param: MethodHookParam) {
+                    val activity = param.thisObject as? Activity ?: return
+                    if (activity.javaClass.name != SOLID_PICKER_ACTIVITY) return
+                    val newIntent = param.args[0] as? Intent ?: return
+                    if (newIntent.hasExtra(Prefs.EXTRA_SOLID_PANEL)) {
+                        panelSwitched.remove(activity)
+                        maybeSwitchPanel(activity, newIntent)
+                    }
+                }
+            }
+        )
+
         XposedHelpers.findAndHookMethod(
             Activity::class.java,
             "onResume",
@@ -147,10 +179,10 @@ object SolidExplorerHook {
                     val activity = param.thisObject as? Activity ?: return
                     val clsName = activity.javaClass.name
                     if (clsName == SOLID_PICKER_ACTIVITY || clsName == SOLID_MAIN_ACTIVITY) {
-                        syncNetworksAsync(activity.applicationContext, cl)
+                        syncNetworksAsyncIfNeeded(activity.applicationContext, cl)
                     }
                     if (clsName == SOLID_PICKER_ACTIVITY) {
-                        maybeSwitchPanel(activity)
+                        maybeSwitchPanel(activity, activity.intent)
                     }
                 }
             }
@@ -175,9 +207,8 @@ object SolidExplorerHook {
         }
     }
 
-    private fun maybeSwitchPanel(activity: Activity) {
-        val intent = activity.intent ?: return
-        if (!intent.hasExtra(Prefs.EXTRA_SOLID_PANEL)) return
+    private fun maybeSwitchPanel(activity: Activity, intent: Intent?) {
+        if (intent == null || !intent.hasExtra(Prefs.EXTRA_SOLID_PANEL)) return
         if (!panelSwitched.add(activity)) return
 
         val targetPanel = intent.getIntExtra(Prefs.EXTRA_SOLID_PANEL, 0).coerceIn(0, 1)
@@ -192,9 +223,15 @@ object SolidExplorerHook {
         }
     }
 
-    private fun syncNetworksAsync(context: Context, cl: ClassLoader) {
+    private fun syncNetworksAsyncIfNeeded(context: Context, cl: ClassLoader) {
+        val now = System.currentTimeMillis()
+        if (lastSyncedJson != null && now - lastSyncCheckMs < NETWORK_SYNC_COOLDOWN_MS) {
+            return
+        }
         if (!syncInFlight.compareAndSet(false, true)) return
-        Thread {
+        lastSyncCheckMs = now
+
+        Thread({
             try {
                 val dbClass = XposedHelpers.findClass(SE_DATABASE_CLASS, cl)
                 val db = XposedHelpers.callStaticMethod(dbClass, "getInstance") ?: return@Thread
@@ -245,12 +282,18 @@ object SolidExplorerHook {
                     )
                 }
 
+                val json = arr.toString()
+                if (json == lastSyncedJson) {
+                    return@Thread
+                }
+                lastSyncedJson = json
+
                 val broadcast = Intent(Prefs.ACTION_SYNC_NETWORKS_RESULT).apply {
                     component = ComponentName(
                         BuildConfig.APPLICATION_ID,
                         "${BuildConfig.APPLICATION_ID}.SolidNetworkReceiver"
                     )
-                    putExtra(Prefs.EXTRA_NETWORKS_JSON, arr.toString())
+                    putExtra(Prefs.EXTRA_NETWORKS_JSON, json)
                 }
                 context.sendBroadcast(broadcast)
                 log("Synced ${arr.length()} Solid Explorer network/cloud locations")
@@ -259,11 +302,11 @@ object SolidExplorerHook {
             } finally {
                 syncInFlight.set(false)
             }
-        }.start()
+        }, "SolidPicker-NetSync").start()
     }
 
     private fun log(message: String) {
-        if (prefs.getBoolean(Prefs.KEY_DEBUG_LOG, true)) {
+        if (prefs.getBoolean(Prefs.KEY_DEBUG_LOG, false)) {
             XposedBridge.log("$TAG $message")
         }
     }

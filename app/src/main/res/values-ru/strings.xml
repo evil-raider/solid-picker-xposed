@@ -30,7 +30,11 @@
     <string name="dialog_pick_network_title">Добавить сеть / облако из Solid Explorer</string>
     <string name="no_synced_networks">Сетевые расположения ещё не синхронизированы. Откройте Solid Explorer один раз (он должен быть отмечен в Scope LSPosed), затем нажмите снова.</string>
     <string name="preset_added_toast">Добавлено: %1$s</string>
-    <string name="preset_cannot_delete_last">Должен остаться хотя бы один путь</string>
+    <string name="preset_cannot_delete_last">Должен остаться хотя бы один локальный путь</string>
+    <string name="preset_group_local">Панель 1 — Локальные пути</string>
+    <string name="preset_group_network">Панель 2 — Сетевые пути</string>
+    <string name="err_unsupported_folder_provider">Выберите папку из памяти устройства или SD-карты.</string>
+    <string name="err_no_picker_handler">На устройстве не найден системный выборщик файлов.</string>
 
     <string name="section_behavior">Правила перенаправления</string>
     <string name="pref_enabled">Включить модуль</string>

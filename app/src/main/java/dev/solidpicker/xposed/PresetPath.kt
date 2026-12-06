@@ -18,7 +18,16 @@ data class PresetPath(
         put("fsId", fsId)
     }
 
+    data class ParsedExternalTree(
+        val absolutePath: String,
+        val volume: String,
+        val relativePath: String,
+        val documentId: String
+    )
+
     companion object {
+        const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
+
         fun defaultPresets(): List<PresetPath> = listOf(
             PresetPath("Внутренняя память", "/storage/emulated/0", 0L),
             PresetPath("Download", "/storage/emulated/0/Download", 0L)
@@ -31,10 +40,11 @@ data class PresetPath(
                 buildList {
                     for (i in 0 until arr.length()) {
                         val obj = arr.optJSONObject(i) ?: continue
-                        val label = obj.optString("label")
-                        if (label.isBlank()) continue
-                        val path = obj.optString("path").ifBlank { "/" }
+                        val label = obj.optString("label").trim()
+                        if (label.isEmpty()) continue
+                        val path = obj.optString("path").trim().ifEmpty { "/" }
                         val fsId = obj.optLong("fsId", 0L)
+                        if (fsId < 0L) continue
                         add(PresetPath(label, path, fsId))
                     }
                 }
@@ -50,14 +60,15 @@ data class PresetPath(
         }
 
         /**
-         * Converts an ACTION_OPEN_DOCUMENT_TREE result URI (from com.android.externalstorage.documents)
-         * into a pair of (absolutePath, relativePathFromPrimary).
+         * Validates and parses an ACTION_OPEN_DOCUMENT_TREE result URI strictly from
+         * com.android.externalstorage.documents (both primary internal storage and SD/OTG volumes).
          */
-        fun parseExternalStorageTreeUri(treeUri: Uri): Pair<String, String>? {
+        fun parseExternalStorageTreeUri(treeUri: Uri): ParsedExternalTree? {
+            if (treeUri.authority != EXTERNAL_STORAGE_AUTHORITY) return null
             return try {
                 val docId = DocumentsContract.getTreeDocumentId(treeUri) ?: return null
                 val parts = docId.split(":", limit = 2)
-                if (parts.isEmpty()) return null
+                if (parts.isEmpty() || parts[0].isBlank()) return null
                 val volume = parts[0]
                 val rel = if (parts.size > 1) parts[1].trim('/') else ""
                 val base = if (volume.equals("primary", ignoreCase = true)) {
@@ -66,7 +77,13 @@ data class PresetPath(
                     "/storage/$volume"
                 }
                 val abs = if (rel.isEmpty()) base else "$base/$rel"
-                abs to rel
+                val normalizedDocId = "$volume:$rel"
+                ParsedExternalTree(
+                    absolutePath = abs,
+                    volume = volume,
+                    relativePath = rel,
+                    documentId = normalizedDocId
+                )
             } catch (_: Throwable) {
                 null
             }

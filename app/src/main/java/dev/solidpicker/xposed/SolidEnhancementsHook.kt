@@ -1,7 +1,6 @@
 package dev.solidpicker.xposed
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Canvas
@@ -22,7 +21,7 @@ import android.view.WindowInsets
 import android.widget.AbsListView
 import android.widget.FrameLayout
 import android.widget.ImageView
-import android.widget.LinearLayout
+import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
 import de.robv.android.xposed.XC_MethodHook
@@ -30,33 +29,28 @@ import de.robv.android.xposed.XSharedPreferences
 import de.robv.android.xposed.XposedBridge
 import de.robv.android.xposed.XposedHelpers
 import de.robv.android.xposed.callbacks.XC_LoadPackage
-import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Enhancements inside Solid Explorer (both main app and picker):
  * 1. Per-folder pinned directories (pinned folders stay at the very top of their parent directory,
  *    toggled via the selection overflow menu with a 📌 indicator via ListItemProvider#fill).
- * 2. Hides the round yellow "+" FAB and moves its actions into the ⋮ overflow menu ("➕ Создать…").
- * 3. Adds a "View Options" (PanelViewPopup) button directly in the top toolbar next to Search & ⋮.
- * 4. Floating cyclic jump button (Folder ⇅ File) in Solid Explorer's theme color with crisp vector
- *    micro-icons, placed cleanly in the bottom-right corner.
+ * 2. Semi-transparent floating cyclic jump button (Folder ⇅ File) in Solid Explorer's theme color,
+ *    centered at the bottom at the level of Solid's round FAB, with configurable opacity,
+ *    breadcrumb-bar offset compensation, and reliable toggle even when files are near the bottom.
  */
 object SolidEnhancementsHook {
 
     private const val TAG = "[SolidPicker/Enhance]"
     private const val PINNED_PREFS_NAME = "solidpicker_pinned_folders"
     private const val MENU_ID_PIN_TOGGLE = 0x7F0F9991
-    private const val MENU_ID_CREATE_FAB = 0x7F0F9992
     private const val JUMP_BUTTON_TAG = "solidpicker_jump_btn"
-    private const val VIEW_OPTS_BUTTON_TAG = "solidpicker_view_opts_btn"
     private const val PIN_PREFIX = "📌 "
     private const val SOLID_DEFAULT_BLUE = 0xFF0288D1.toInt()
 
     private const val SE_FILE_CLASS = "pl.solidexplorer.filesystem.SEFile"
     private const val PANEL_CLASS = "pl.solidexplorer.panel.Panel"
     private const val LIST_ITEM_PROVIDER_CLASS = "pl.solidexplorer.common.gui.lists.ListItemProvider"
-    private const val PANEL_VIEW_POPUP_CLASS = "pl.solidexplorer.common.PanelViewPopup"
     private const val POPUP_MENU_CLASS = "androidx.appcompat.widget.PopupMenu"
     private const val SOLID_MAIN_ACTIVITY = "pl.solidexplorer.SolidExplorer"
     private const val SOLID_PICKER_ACTIVITY = "pl.solidexplorer.SolidExplorerPicker"
@@ -89,7 +83,7 @@ object SolidEnhancementsHook {
         hookComparators(cl, seFileClass)
         hookOverflowMenu(cl, seFileClass)
         hookPinVisualBadge(cl, seFileClass)
-        hookActivityUiEnhancements(cl, seFileClass)
+        hookActivityJumpButton(seFileClass)
     }
 
     private fun ensurePinnedPrefs(context: Context): SharedPreferences? {
@@ -207,12 +201,10 @@ object SolidEnhancementsHook {
                 override fun afterHookedMethod(param: MethodHookParam) {
                     try {
                         modulePrefs.reload()
-                        val modEnabled = modulePrefs.getBoolean(Prefs.KEY_ENABLED, true)
-                        if (!modEnabled) return
-
-                        val pinEnabled = modulePrefs.getBoolean(Prefs.KEY_SOLID_PIN_FOLDERS, true)
-                        val jumpEnabled = modulePrefs.getBoolean(Prefs.KEY_SOLID_JUMP_BUTTON, true)
+                        val pinEnabled = modulePrefs.getBoolean(Prefs.KEY_ENABLED, true) &&
+                            modulePrefs.getBoolean(Prefs.KEY_SOLID_PIN_FOLDERS, true)
                         pinEnabledCached = pinEnabled
+                        if (!pinEnabled) return
 
                         val panel = param.thisObject ?: return
                         val activity = XposedHelpers.getObjectField(panel, "y") as? Activity ?: return
@@ -221,60 +213,44 @@ object SolidEnhancementsHook {
                         val popupMenu = param.args[0] ?: return
                         val menu = XposedHelpers.callMethod(popupMenu, "getMenu") as? Menu ?: return
                         menu.removeItem(MENU_ID_PIN_TOGGLE)
-                        menu.removeItem(MENU_ID_CREATE_FAB)
 
                         val adapter = XposedHelpers.getObjectField(panel, "E") ?: return
                         val selectionData = XposedHelpers.callMethod(adapter, "getCheckedItems") ?: return
                         val selectedSet = XposedHelpers.getObjectField(selectionData, "f") as? Collection<*>
-                            ?: emptyList<Any>()
+                            ?: return
+                        if (selectedSet.isEmpty()) return
 
-                        // 1) When folders are selected: add "📌 Закрепить вверху / Открепить"
-                        if (pinEnabled && selectedSet.isNotEmpty()) {
-                            val selectedDirs = selectedSet.filterNotNull().filter { item ->
-                                seFileClass.isInstance(item) &&
-                                    (XposedHelpers.callMethod(item, "isDirectory") as? Boolean == true)
-                            }
-                            if (selectedDirs.isNotEmpty()) {
-                                val parentPath = XposedHelpers.callMethod(selectedDirs.first(), "getParentPath") as? String
-                                val dirNames = selectedDirs.mapNotNull {
-                                    XposedHelpers.callMethod(it, "getName") as? String
-                                }.filter { it.isNotBlank() }
-
-                                if (dirNames.isNotEmpty()) {
-                                    val allPinned = dirNames.all { isPinned(parentPath, it) }
-                                    val title = if (allPinned) "📌 Открепить" else "📌 Закрепить вверху"
-                                    val item = menu.add(Menu.NONE, MENU_ID_PIN_TOGGLE, 0, title)
-                                    item.setOnMenuItemClickListener {
-                                        setPinned(activity, parentPath, dirNames, pin = !allPinned)
-                                        try {
-                                            XposedHelpers.callMethod(adapter, "clearCheckedItems")
-                                        } catch (_: Throwable) {
-                                        }
-                                        try {
-                                            val explorer = XposedHelpers.getObjectField(panel, "M")
-                                            if (explorer != null) {
-                                                XposedHelpers.callMethod(explorer, "refreshWithoutBrowse")
-                                            }
-                                        } catch (_: Throwable) {
-                                        }
-                                        val msg = if (allPinned) "Откреплено" else "Закреплено вверху"
-                                        Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show()
-                                        true
-                                    }
-                                }
-                            }
+                        val selectedDirs = selectedSet.filterNotNull().filter { item ->
+                            seFileClass.isInstance(item) &&
+                                (XposedHelpers.callMethod(item, "isDirectory") as? Boolean == true)
                         }
+                        if (selectedDirs.isEmpty()) return
 
-                        // 2) When nothing is selected & FAB is hidden: add "➕ Создать…" to overflow menu
-                        if (jumpEnabled && selectedSet.isEmpty()) {
-                            val fabMenu = XposedHelpers.getObjectField(panel, "i") as? ViewGroup
-                            if (fabMenu != null) {
-                                val createItem = menu.add(Menu.NONE, MENU_ID_CREATE_FAB, 0, "➕ Создать…")
-                                createItem.setOnMenuItemClickListener {
-                                    showCreateActionsDialog(activity, fabMenu)
-                                    true
-                                }
+                        val parentPath = XposedHelpers.callMethod(selectedDirs.first(), "getParentPath") as? String
+                        val dirNames = selectedDirs.mapNotNull {
+                            XposedHelpers.callMethod(it, "getName") as? String
+                        }.filter { it.isNotBlank() }
+                        if (dirNames.isEmpty()) return
+
+                        val allPinned = dirNames.all { isPinned(parentPath, it) }
+                        val title = if (allPinned) "📌 Открепить" else "📌 Закрепить вверху"
+                        val item = menu.add(Menu.NONE, MENU_ID_PIN_TOGGLE, 0, title)
+                        item.setOnMenuItemClickListener {
+                            setPinned(activity, parentPath, dirNames, pin = !allPinned)
+                            try {
+                                XposedHelpers.callMethod(adapter, "clearCheckedItems")
+                            } catch (_: Throwable) {
                             }
+                            try {
+                                val explorer = XposedHelpers.getObjectField(panel, "M")
+                                if (explorer != null) {
+                                    XposedHelpers.callMethod(explorer, "refreshWithoutBrowse")
+                                }
+                            } catch (_: Throwable) {
+                            }
+                            val msg = if (allPinned) "Откреплено" else "Закреплено вверху"
+                            Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show()
+                            true
                         }
                     } catch (t: Throwable) {
                         XposedBridge.log("$TAG Error in onPrepareOverflowMenu: $t")
@@ -282,40 +258,6 @@ object SolidEnhancementsHook {
                 }
             }
         )
-    }
-
-    private fun showCreateActionsDialog(activity: Activity, fabMenu: ViewGroup) {
-        val actions = mutableListOf<Pair<String, View>>()
-        for (i in 0 until fabMenu.childCount) {
-            val child = fabMenu.getChildAt(i) ?: continue
-            // FloatingActionsMenu has child FloatingActionButtons; skip the internal "+" add button
-            val title = try {
-                XposedHelpers.callMethod(child, "getTitle") as? String
-            } catch (_: Throwable) {
-                null
-            }
-            if (!title.isNullOrBlank()) {
-                actions.add(title to child)
-            }
-        }
-
-        if (actions.isEmpty()) {
-            // Fallback: temporarily expand the native menu if no titled children found
-            fabMenu.visibility = View.VISIBLE
-            try {
-                XposedHelpers.callMethod(fabMenu, "expand")
-            } catch (_: Throwable) {
-            }
-            return
-        }
-
-        val labels = actions.map { it.first }.toTypedArray()
-        AlertDialog.Builder(activity)
-            .setTitle("Создать")
-            .setItems(labels) { _, which ->
-                actions[which].second.performClick()
-            }
-            .show()
     }
 
     private fun hookPinVisualBadge(cl: ClassLoader, seFileClass: Class<*>) {
@@ -375,7 +317,7 @@ object SolidEnhancementsHook {
         return null
     }
 
-    private fun hookActivityUiEnhancements(cl: ClassLoader, seFileClass: Class<*>) {
+    private fun hookActivityJumpButton(seFileClass: Class<*>) {
         XposedHelpers.findAndHookMethod(
             Activity::class.java,
             "onResume",
@@ -390,92 +332,15 @@ object SolidEnhancementsHook {
                     val enabled = modulePrefs.getBoolean(Prefs.KEY_ENABLED, true)
                     pinEnabledCached = enabled && modulePrefs.getBoolean(Prefs.KEY_SOLID_PIN_FOLDERS, true)
                     val showJump = enabled && modulePrefs.getBoolean(Prefs.KEY_SOLID_JUMP_BUTTON, true)
+                    val alphaPercent = modulePrefs.getInt(Prefs.KEY_SOLID_JUMP_ALPHA, Prefs.DEFAULT_JUMP_ALPHA)
+                        .coerceIn(15, 100)
 
                     activity.window?.decorView?.post {
-                        applyPanelUiTweaks(activity, cl, showJump)
-                        updateJumpButton(activity, seFileClass, showJump)
+                        updateJumpButton(activity, seFileClass, showJump, alphaPercent / 100f)
                     }
                 }
             }
         )
-    }
-
-    /**
-     * 1) Hides the round yellow "+" FloatingActionsMenu on each panel (when jump button is enabled).
-     * 2) Adds a "View Options" icon button right in each panel's top action bar next to Search & ⋮.
-     */
-    private fun applyPanelUiTweaks(activity: Activity, cl: ClassLoader, hideFab: Boolean) {
-        try {
-            val panels = XposedHelpers.getObjectField(activity, "l") as? Array<*> ?: return
-            for (panel in panels) {
-                if (panel == null) continue
-
-                // Hide or restore native yellow "+" FAB
-                val fabMenu = XposedHelpers.getObjectField(panel, "i") as? View
-                if (fabMenu != null) {
-                    fabMenu.visibility = if (hideFab) View.GONE else View.VISIBLE
-                }
-
-                // Inject "View Options" button in top bar next to ⋮ overflow
-                val actionBar = XposedHelpers.getObjectField(panel, "f") ?: continue
-                val overflowView = XposedHelpers.callMethod(actionBar, "getOverflowView") as? View ?: continue
-                val barParent = overflowView.parent as? ViewGroup ?: continue
-
-                if (barParent.findViewWithTag<View>(VIEW_OPTS_BUTTON_TAG) == null) {
-                    val density = activity.resources.displayMetrics.density
-                    val btnSize = (42 * density).toInt()
-                    val pad = (9 * density).toInt()
-
-                    val viewOptsBtn = ImageView(activity).apply {
-                        tag = VIEW_OPTS_BUTTON_TAG
-                        contentDescription = "Опции просмотра"
-                        setImageDrawable(ViewOptionsIconDrawable(Color.WHITE, density))
-                        setPadding(pad, pad, pad, pad)
-                        scaleType = ImageView.ScaleType.FIT_CENTER
-                        isClickable = true
-                        isFocusable = true
-                        layoutParams = LinearLayout.LayoutParams(btnSize, btnSize).apply {
-                            gravity = Gravity.CENTER_VERTICAL
-                        }
-                        setOnClickListener { anchor ->
-                            openNativeViewOptionsPopup(activity, cl, anchor)
-                        }
-                    }
-
-                    val overflowIdx = barParent.indexOfChild(overflowView)
-                    if (overflowIdx >= 0) {
-                        barParent.addView(viewOptsBtn, overflowIdx)
-                    } else {
-                        barParent.addView(viewOptsBtn)
-                    }
-                }
-            }
-        } catch (t: Throwable) {
-            XposedBridge.log("$TAG applyPanelUiTweaks error: $t")
-        }
-    }
-
-    private fun openNativeViewOptionsPopup(activity: Activity, cl: ClassLoader, anchor: View) {
-        try {
-            var popup = XposedHelpers.getObjectField(activity, "r")
-            if (popup == null) {
-                val popupClass = XposedHelpers.findClass(PANEL_VIEW_POPUP_CLASS, cl)
-                val panelSupplier = Callable<Any?> {
-                    XposedHelpers.callMethod(activity, "panel")
-                }
-                popup = XposedHelpers.newInstance(popupClass, activity, panelSupplier)
-                XposedHelpers.setObjectField(activity, "r", popup)
-            }
-            XposedHelpers.callMethod(popup, "onPrepare")
-            val showing = XposedHelpers.callMethod(popup, "isShowing") as? Boolean ?: false
-            if (showing) {
-                XposedHelpers.callMethod(popup, "dismiss")
-            } else {
-                XposedHelpers.callMethod(activity, "showPopup", popup, anchor)
-            }
-        } catch (t: Throwable) {
-            XposedBridge.log("$TAG Failed to open PanelViewPopup: $t")
-        }
     }
 
     private fun resolveSolidThemeColor(activity: Activity): Int {
@@ -498,7 +363,12 @@ object SolidEnhancementsHook {
         return SOLID_DEFAULT_BLUE
     }
 
-    private fun updateJumpButton(activity: Activity, seFileClass: Class<*>, visible: Boolean) {
+    private fun updateJumpButton(
+        activity: Activity,
+        seFileClass: Class<*>,
+        visible: Boolean,
+        buttonAlpha: Float
+    ) {
         val content = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
         val existing = content.findViewWithTag<View>(JUMP_BUTTON_TAG)
         if (!visible) {
@@ -511,13 +381,13 @@ object SolidEnhancementsHook {
 
         if (existing != null) {
             existing.visibility = View.VISIBLE
+            existing.alpha = buttonAlpha
             (existing.background as? GradientDrawable)?.setColor(themeColor)
             existing.bringToFront()
             return
         }
 
         val size = (50 * density).toInt()
-        val marginEnd = (16 * density).toInt()
         val navInsetBottom = getNavBarBottomInset(activity)
         val marginBottom = (18 * density).toInt() + navInsetBottom
 
@@ -535,12 +405,12 @@ object SolidEnhancementsHook {
             setPadding(pad, pad, pad, pad)
             scaleType = ImageView.ScaleType.FIT_CENTER
             background = bg
+            alpha = buttonAlpha
             elevation = 6 * density
             isClickable = true
             isFocusable = true
             layoutParams = FrameLayout.LayoutParams(size, size).apply {
-                gravity = Gravity.BOTTOM or Gravity.END
-                this.marginEnd = marginEnd
+                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
                 this.bottomMargin = marginBottom
             }
             setOnClickListener {
@@ -566,6 +436,61 @@ object SolidEnhancementsHook {
         }
     }
 
+    /**
+     * Measures how many pixels of the floating BreadcrumbStrip currently overlap the top of absListView.
+     */
+    private fun getBreadcrumbOverlapPx(panel: Any, absListView: AbsListView): Int {
+        return try {
+            val breadcrumb = XposedHelpers.getObjectField(panel, "H") ?: return 0
+            val strip = XposedHelpers.getObjectField(breadcrumb, "b") as? View ?: return 0
+            if (strip.visibility != View.VISIBLE || strip.height <= 0) return 0
+            val listLoc = IntArray(2)
+            val stripLoc = IntArray(2)
+            absListView.getLocationOnScreen(listLoc)
+            strip.getLocationOnScreen(stripLoc)
+            val stripBottom = stripLoc[1] + strip.height
+            (stripBottom - listLoc[1]).coerceAtLeast(0)
+        } catch (_: Throwable) {
+            0
+        }
+    }
+
+    /**
+     * Returns the full height of the BreadcrumbStrip (used when jumping UP, because the bar expands).
+     */
+    private fun getBreadcrumbFullHeightPx(panel: Any): Int {
+        return try {
+            val breadcrumb = XposedHelpers.getObjectField(panel, "H") ?: return 0
+            val strip = XposedHelpers.getObjectField(breadcrumb, "b") as? View ?: return 0
+            if (strip.height > 0) strip.height else 0
+        } catch (_: Throwable) {
+            0
+        }
+    }
+
+    /**
+     * Finds the adapter position of the first item that is actually visible BELOW the breadcrumb bar.
+     */
+    private fun getFirstUnoccludedPosition(absListView: AbsListView, overlapPx: Int): Int {
+        val firstVis = absListView.firstVisiblePosition
+        val threshold = overlapPx + 6
+        for (i in 0 until absListView.childCount) {
+            val child = absListView.getChildAt(i) ?: continue
+            if (child.bottom > threshold) {
+                return firstVis + i
+            }
+        }
+        return firstVis
+    }
+
+    private fun scrollToPositionWithOffset(absListView: AbsListView, pos: Int, offsetPx: Int) {
+        if (absListView is ListView) {
+            absListView.setSelectionFromTop(pos, offsetPx)
+        } else {
+            absListView.smoothScrollToPositionFromTop(pos, offsetPx, 0)
+        }
+    }
+
     private fun performCyclicJump(activity: Activity, seFileClass: Class<*>) {
         try {
             val pager = XposedHelpers.getObjectField(activity, "c") ?: return
@@ -576,6 +501,8 @@ object SolidEnhancementsHook {
             val adapter = absListView.adapter ?: return
             val count = adapter.count
             if (count <= 0) return
+
+            val headerCount = if (absListView is ListView) absListView.headerViewsCount else 0
 
             var firstFolderPos = -1
             var firstFilePos = -1
@@ -596,16 +523,34 @@ object SolidEnhancementsHook {
                 if (firstFolderPos >= 0 && firstFilePos >= 0) break
             }
 
-            val currentTop = absListView.firstVisiblePosition
-            val targetPos = when {
+            val overlapPx = getBreadcrumbOverlapPx(panel, absListView)
+            val fullBreadcrumbH = getBreadcrumbFullHeightPx(panel)
+            val firstUnoccluded = getFirstUnoccludedPosition(absListView, overlapPx)
+            val lastVisible = absListView.lastVisiblePosition
+            val atBottom = !absListView.canScrollVertically(1)
+
+            val jumpToFolders: Boolean = when {
                 firstFolderPos >= 0 && firstFilePos >= 0 -> {
-                    if (currentTop < firstFilePos) firstFilePos else firstFolderPos
+                    // Already at/past first file, OR first file is visible and list is already at bottom
+                    firstUnoccluded >= firstFilePos || (firstFilePos <= lastVisible && atBottom)
                 }
-                firstFilePos >= 0 -> if (currentTop > 0) 0 else firstFilePos
-                else -> 0
+                firstFilePos >= 0 -> firstUnoccluded > firstFilePos || atBottom
+                else -> true
             }
 
-            absListView.setSelection(targetPos)
+            if (jumpToFolders) {
+                if (firstFolderPos <= headerCount) {
+                    // Scroll to 0 so Solid Explorer's native header spacer sits behind the breadcrumb bar
+                    scrollToPositionWithOffset(absListView, 0, 0)
+                } else {
+                    val topOffset = maxOf(overlapPx, fullBreadcrumbH)
+                    scrollToPositionWithOffset(absListView, firstFolderPos, topOffset)
+                }
+            } else {
+                // Jumping to first file: reserve room for the breadcrumb bar so the first file isn't clipped
+                val topOffset = if (overlapPx > 0) overlapPx else fullBreadcrumbH
+                scrollToPositionWithOffset(absListView, firstFilePos, topOffset)
+            }
         } catch (t: Throwable) {
             XposedBridge.log("$TAG Cyclic jump failed: $t")
         }
@@ -614,8 +559,8 @@ object SolidEnhancementsHook {
     /**
      * Crisp vector Drawable showing:
      * - Top-left: micro Folder icon
-     * - Center: ⇅ cyclic arrows
      * - Bottom-right: micro File (folded-corner document) icon
+     * - Up/Down arrows between them
      */
     private class FolderFileJumpDrawable(color: Int, private val density: Float) : Drawable() {
         private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -624,11 +569,6 @@ object SolidEnhancementsHook {
             strokeWidth = 1.6f * density
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
-        }
-
-        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = color
-            style = Paint.Style.FILL
         }
 
         override fun draw(canvas: Canvas) {
@@ -669,15 +609,12 @@ object SolidEnhancementsHook {
                 close()
             }
             canvas.drawPath(docPath, strokePaint)
-            // Folded corner crease
             canvas.drawLine(dLeft + dW - fold, dTop, dLeft + dW - fold, dTop + fold, strokePaint)
             canvas.drawLine(dLeft + dW - fold, dTop + fold, dLeft + dW, dTop + fold, strokePaint)
-            // Two tiny text lines inside document
             canvas.drawLine(dLeft + dW * 0.22f, dTop + dH * 0.56f, dLeft + dW * 0.78f, dTop + dH * 0.56f, strokePaint)
             canvas.drawLine(dLeft + dW * 0.22f, dTop + dH * 0.76f, dLeft + dW * 0.68f, dTop + dH * 0.76f, strokePaint)
 
-            // 3) Up-Down arrows between them (bottom-left up arrow, top-right down arrow)
-            // Up arrow (bottom-left)
+            // 3) Up-Down arrows
             val ux = b.left + w * 0.26f
             val uyTop = b.top + h * 0.54f
             val uyBot = b.top + h * 0.90f
@@ -686,7 +623,6 @@ object SolidEnhancementsHook {
             canvas.drawLine(ux - ah, uyTop + ah, ux, uyTop, strokePaint)
             canvas.drawLine(ux + ah, uyTop + ah, ux, uyTop, strokePaint)
 
-            // Down arrow (top-right)
             val dx = b.left + w * 0.74f
             val dyTop = b.top + h * 0.08f
             val dyBot = b.top + h * 0.42f
@@ -697,65 +633,10 @@ object SolidEnhancementsHook {
 
         override fun setAlpha(alpha: Int) {
             strokePaint.alpha = alpha
-            fillPaint.alpha = alpha
         }
 
         override fun setColorFilter(colorFilter: ColorFilter?) {
             strokePaint.colorFilter = colorFilter
-            fillPaint.colorFilter = colorFilter
-        }
-
-        @Deprecated("Deprecated in Java")
-        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
-    }
-
-    /**
-     * Crisp white vector sliders icon for the top-bar "View Options" button.
-     */
-    private class ViewOptionsIconDrawable(color: Int, private val density: Float) : Drawable() {
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = color
-            style = Paint.Style.STROKE
-            strokeWidth = 2.0f * density
-            strokeCap = Paint.Cap.ROUND
-        }
-        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = color
-            style = Paint.Style.FILL
-        }
-
-        override fun draw(canvas: Canvas) {
-            val b = bounds
-            val w = b.width().toFloat()
-            val h = b.height().toFloat()
-            if (w <= 0f || h <= 0f) return
-
-            val r = 2.6f * density
-            val x1 = b.left + w * 0.12f
-            val x2 = b.left + w * 0.88f
-
-            val y1 = b.top + h * 0.25f
-            val y2 = b.top + h * 0.50f
-            val y3 = b.top + h * 0.75f
-
-            canvas.drawLine(x1, y1, x2, y1, paint)
-            canvas.drawCircle(b.left + w * 0.34f, y1, r, fillPaint)
-
-            canvas.drawLine(x1, y2, x2, y2, paint)
-            canvas.drawCircle(b.left + w * 0.68f, y2, r, fillPaint)
-
-            canvas.drawLine(x1, y3, x2, y3, paint)
-            canvas.drawCircle(b.left + w * 0.45f, y3, r, fillPaint)
-        }
-
-        override fun setAlpha(alpha: Int) {
-            paint.alpha = alpha
-            fillPaint.alpha = alpha
-        }
-
-        override fun setColorFilter(colorFilter: ColorFilter?) {
-            paint.colorFilter = colorFilter
-            fillPaint.colorFilter = colorFilter
         }
 
         @Deprecated("Deprecated in Java")

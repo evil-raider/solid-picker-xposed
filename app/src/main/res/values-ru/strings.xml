@@ -45,7 +45,8 @@
     <string name="pref_solid_pin_folders">Закрепление папок вверху списка</string>
     <string name="pref_solid_pin_folders_desc">Добавляет пункт «📌 Закрепить вверху / Открепить» в меню (⋮) выделенной папки в Solid Explorer. Закреплённые папки всегда вверху внутри своей родительской папки.</string>
     <string name="pref_solid_jump_button">Кнопка перехода папки ⇅ файлы</string>
-    <string name="pref_solid_jump_button_desc">Показывает компактную плавающую кнопку ⇅ над кнопкой «+» для циклического перехода между началом списка папок и началом списка файлов.</string>
+    <string name="pref_solid_jump_button_desc">Показывает полупрозрачную кнопку по центру снизу для циклического перехода между началом списка папок и началом списка файлов.</string>
+    <string name="pref_solid_jump_alpha">Непрозрачность кнопки перехода: %1$d%%</string>
 
     <string name="section_system_picker">Системный пикер (сохранение / выбор папки)</string>
     <string name="pref_tree_create">Своя стартовая папка для сохранения / выбора папки</string>

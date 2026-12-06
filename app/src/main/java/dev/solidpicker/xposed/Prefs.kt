@@ -21,7 +21,10 @@ object Prefs {
     const val KEY_SYNCED_NETWORKS = "synced_networks"
     const val KEY_SOLID_PIN_FOLDERS = "solid_pin_folders"
     const val KEY_SOLID_JUMP_BUTTON = "solid_jump_button"
+    const val KEY_SOLID_JUMP_ALPHA = "solid_jump_alpha"
     const val KEY_DEBUG_LOG = "debug_log"
+
+    const val DEFAULT_JUMP_ALPHA = 60
 
     // 24-hour temporary default per panel
     const val KEY_TEMP_P1_PATH = "temp_default_p1_path"

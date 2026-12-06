@@ -351,6 +351,19 @@ class MainActivity : AppCompatActivity() {
         bindSwitch(R.id.swSolidJumpButton, Prefs.KEY_SOLID_JUMP_BUTTON, true)
         bindSwitch(R.id.swDebugLog, Prefs.KEY_DEBUG_LOG, true)
 
+        val tvJumpAlpha = findViewById<TextView>(R.id.tvJumpAlpha)
+        val sliderJumpAlpha = findViewById<com.google.android.material.slider.Slider>(R.id.sliderJumpAlpha)
+        val currentAlpha = prefs.getInt(Prefs.KEY_SOLID_JUMP_ALPHA, Prefs.DEFAULT_JUMP_ALPHA)
+            .coerceIn(15, 100)
+        val snappedAlpha = ((currentAlpha + 2) / 5) * 5
+        sliderJumpAlpha.value = snappedAlpha.toFloat()
+        tvJumpAlpha.text = getString(R.string.pref_solid_jump_alpha, snappedAlpha)
+        sliderJumpAlpha.addOnChangeListener { _, value, _ ->
+            val pct = value.toInt().coerceIn(15, 100)
+            tvJumpAlpha.text = getString(R.string.pref_solid_jump_alpha, pct)
+            prefs.edit().putInt(Prefs.KEY_SOLID_JUMP_ALPHA, pct).apply()
+        }
+
         tvDefaultFolder = findViewById(R.id.tvDefaultFolder)
         updateDefaultFolderDisplay()
 

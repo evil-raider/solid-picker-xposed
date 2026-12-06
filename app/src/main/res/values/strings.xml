@@ -45,7 +45,8 @@
     <string name="pref_solid_pin_folders">Pin folders at top (per directory)</string>
     <string name="pref_solid_pin_folders_desc">Adds "📌 Pin at top / Unpin" to the selection overflow menu (⋮) in Solid Explorer. Pinned folders stay above all other folders in their parent directory.</string>
     <string name="pref_solid_jump_button">Cyclic jump button (folders ⇅ files)</string>
-    <string name="pref_solid_jump_button_desc">Shows a compact floating ⇅ button above the + FAB to jump cyclically between the start of folders and the start of files.</string>
+    <string name="pref_solid_jump_button_desc">Shows a semi-transparent button at the bottom center to jump cyclically between the start of folders and the start of files.</string>
+    <string name="pref_solid_jump_alpha">Jump button opacity: %1$d%%</string>
 
     <string name="section_system_picker">System Picker (Save / Folder Picker)</string>
     <string name="pref_tree_create">Set default folder for Save / Folder picker</string>

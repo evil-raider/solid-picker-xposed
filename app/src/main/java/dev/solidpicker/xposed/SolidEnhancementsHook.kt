@@ -379,18 +379,19 @@ object SolidEnhancementsHook {
         val themeColor = resolveSolidThemeColor(activity)
         val density = activity.resources.displayMetrics.density
 
+        val navInsetBottom = getNavBarBottomInset(activity)
+        val marginBottom = (18 * density).toInt() + navInsetBottom
+
         if (existing != null) {
             existing.visibility = View.VISIBLE
             existing.alpha = buttonAlpha
             (existing.background as? GradientDrawable)?.setColor(themeColor)
             existing.bringToFront()
-            syncJumpButtonOffset(activity, existing)
+            syncJumpButtonOffset(activity, content, existing, marginBottom, density)
             return
         }
 
         val size = (50 * density).toInt()
-        val navInsetBottom = getNavBarBottomInset(activity)
-        val marginBottom = (18 * density).toInt() + navInsetBottom
 
         val bg = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
@@ -424,7 +425,7 @@ object SolidEnhancementsHook {
 
         content.viewTreeObserver.addOnPreDrawListener {
             if (btn.visibility == View.VISIBLE) {
-                syncJumpButtonOffset(activity, btn)
+                syncJumpButtonOffset(activity, content, btn, marginBottom, density)
             }
             true
         }
@@ -432,9 +433,16 @@ object SolidEnhancementsHook {
 
     /**
      * Moves our centered jump button up in lockstep with Solid Explorer's bottom selection bar
-     * (Panel.R, which has CoordinatorLayout insetEdge=BOTTOM) just like the native yellow FAB.
+     * (Panel.R), keeping its bottom edge 18dp above the top of the selection bar (pixel-aligned
+     * with the native yellow FAB, without double-counting the navigation bar inset).
      */
-    private fun syncJumpButtonOffset(activity: Activity, btn: View) {
+    private fun syncJumpButtonOffset(
+        activity: Activity,
+        content: View,
+        btn: View,
+        baseBottomMargin: Int,
+        density: Float
+    ) {
         try {
             val pager = XposedHelpers.getObjectField(activity, "c") ?: return
             val screenIdx = (XposedHelpers.callMethod(pager, "getCurrentScreen") as? Int) ?: 0
@@ -443,7 +451,13 @@ object SolidEnhancementsHook {
 
             val bottomBar = XposedHelpers.getObjectField(panel, "R") as? View
             val liftPx = if (bottomBar != null && bottomBar.visibility == View.VISIBLE && bottomBar.height > 0) {
-                (bottomBar.height - bottomBar.translationY).coerceIn(0f, bottomBar.height.toFloat())
+                val barLoc = IntArray(2)
+                val contentLoc = IntArray(2)
+                bottomBar.getLocationOnScreen(barLoc)
+                content.getLocationOnScreen(contentLoc)
+                val btnRestBottom = (contentLoc[1] + content.height) - baseBottomMargin
+                val desiredBottom = barLoc[1] - (18 * density).toInt()
+                (btnRestBottom - desiredBottom).coerceAtLeast(0).toFloat()
             } else {
                 0f
             }

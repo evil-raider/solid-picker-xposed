@@ -384,6 +384,7 @@ object SolidEnhancementsHook {
             existing.alpha = buttonAlpha
             (existing.background as? GradientDrawable)?.setColor(themeColor)
             existing.bringToFront()
+            syncJumpButtonOffset(activity, existing)
             return
         }
 
@@ -420,6 +421,39 @@ object SolidEnhancementsHook {
 
         content.addView(btn)
         btn.bringToFront()
+
+        content.viewTreeObserver.addOnPreDrawListener {
+            if (btn.visibility == View.VISIBLE) {
+                syncJumpButtonOffset(activity, btn)
+            }
+            true
+        }
+    }
+
+    /**
+     * Moves our centered jump button up in lockstep with Solid Explorer's bottom selection bar
+     * (Panel.R, which has CoordinatorLayout insetEdge=BOTTOM) just like the native yellow FAB.
+     */
+    private fun syncJumpButtonOffset(activity: Activity, btn: View) {
+        try {
+            val pager = XposedHelpers.getObjectField(activity, "c") ?: return
+            val screenIdx = (XposedHelpers.callMethod(pager, "getCurrentScreen") as? Int) ?: 0
+            val panels = XposedHelpers.getObjectField(activity, "l") as? Array<*> ?: return
+            val panel = panels.getOrNull(screenIdx) ?: panels.firstOrNull() ?: return
+
+            val bottomBar = XposedHelpers.getObjectField(panel, "R") as? View
+            val liftPx = if (bottomBar != null && bottomBar.visibility == View.VISIBLE && bottomBar.height > 0) {
+                (bottomBar.height - bottomBar.translationY).coerceIn(0f, bottomBar.height.toFloat())
+            } else {
+                0f
+            }
+
+            val desiredTranslationY = -liftPx
+            if (btn.translationY != desiredTranslationY) {
+                btn.translationY = desiredTranslationY
+            }
+        } catch (_: Throwable) {
+        }
     }
 
     private fun getNavBarBottomInset(activity: Activity): Int {
